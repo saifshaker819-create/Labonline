@@ -4055,6 +4055,7 @@ body.light-mode .att-cam-ph .btn,body.light-mode .att-cam-ph .btn *{color:#fffff
                 <button class="btn btn-p btn-lg rb-stripe" style="--rb-s:#000" onclick="printLabelFromResults()" title="طباعة ملصق الباركود">🏷️ طباعة ملصق</button>
                 <button class="btn btn-p btn-lg rb-stripe" style="--rb-s:#e0001b" onclick="printWorksheetFromResults()" title="طباعة ورقة العمل A5">📋 طباعة ورقة العمل</button>
                 <button class="btn btn-p btn-lg rb-stripe" style="--rb-s:#00b050" onclick="printReceiptFromResults()" title="طباعة وصل الحساب 58 ملم">🧾 طباعة وصل الحساب</button>
+                <button class="btn btn-p btn-lg rb-stripe" style="--rb-s:#7c3aed" onclick="printKhalikQR()" title="باركود يمسحه المراجع مرة واحدة فيُربط حسابه في تطبيق خليك بملفه — يُطبع على ورقة العمل إن كانت طباعتها التلقائية مفعّلة، وإلا على A4">🔳 طباعة باركود خليك</button>
                 <button class="btn btn-ok btn-lg" onclick="openResultsFolder()">📁 النتائج</button>
                 <button class="btn btn-ok btn-lg" onclick="downloadPDF()">📄 تحميل PDF</button>
                 <button class="btn btn-w btn-lg" onclick="shareWhatsApp()">📱 مشاركة PDF واتساب</button>
@@ -17919,11 +17920,26 @@ function _isTodayReq(r, today){
   return !!k && k === today;
 }
 
-/* 🛵 زر «إرسال عبر خليك» في واجهة إدخال النتائج — يظهر فقط لطلبات المرضى القادمين من متجر خليك (req.storeOid) */
+/* 🛵 زر «إرسال عبر خليك» في واجهة إدخال النتائج — طلبات المتجر (req.storeOid) كما هي، وأي طلب آخر
+   يُرسل لتطبيق المراجع الذي ربط حسابه بباركود «خليك» (MLStore.sendDirect) */
 function _mlsResBtnSync(){
   var b=document.getElementById('res-mls-send-btn'); if(!b) return;
   var req=null; try{ var id=(document.getElementById('res-req-sel')||{}).value; req=id?requests.find(function(r){return r.id===id;}):null; }catch(e){}
-  if(!req || !req.storeOid){ b.style.display='none'; return; }
+  if(!req){ b.style.display='none'; return; }
+  if(!req.storeOid){
+    var ML=window.MLStore;
+    if(!(ML && ML.sendDirect && ML.hasStore && ML.hasStore()) || !req.patientId){ b.style.display='none'; return; }
+    b.style.display='';
+    if(b.disabled) return;
+    b.innerHTML='🛵 إرسال عبر خليك';
+    b.title='إرسال النتيجة لتطبيق المراجع (خليك) — يصل فقط للمراجع الذي ربط حسابه بباركود «خليك»';
+    ML.khState(req.patientId, false).then(function(s){
+      if(b.disabled || (document.getElementById('res-req-sel')||{}).value!==req.id) return;
+      if(s.st==='linked'){ b.innerHTML='🛵 إرسال عبر خليك ✓'; b.title='المراجع ربط حسابه بخليك — تصل النتيجة لتطبيقه مباشرة'; }
+      else if(s.st==='nolink'){ b.innerHTML='🛵 إرسال عبر خليك ⚠️'; b.title='المراجع لم يربط حسابه بعد — اطبع له «باركود خليك» أو أعطه وصل الحساب'; }
+    }).catch(function(){});
+    return;
+  }
   b.style.display='';
   if(b.disabled) return;
   var st=null; try{ st=(window.MLStore&&MLStore.orderState)?MLStore.orderState(req.storeOid):null; }catch(e){}
@@ -17934,7 +17950,9 @@ async function _mlsResSend(btn){
   if(!(window.MLStore && MLStore.sendForReq)){ try{ showNotif('غير متاح','وحدة متجر خليك غير محمّلة','warning'); }catch(e){} return; }
   if(btn){ if(btn.disabled) return; btn.disabled=true; btn.innerHTML='⏳ جاري الإرسال…'; }
   try{ try{ if(typeof _autoSaveResults==='function'){ _autoSaveResults(); await new Promise(function(r){ setTimeout(r,900); }); } }catch(e){}
-    await MLStore.sendForReq(rid); }
+    var _rq=null; try{ _rq=requests.find(function(r){ return r && r.id===rid; }); }catch(e){}
+    if(_rq && !_rq.storeOid && MLStore.sendDirect) await MLStore.sendDirect(rid);   // 🔗 أي طلب آخر ⇒ المراجع المربوط بباركود خليك
+    else await MLStore.sendForReq(rid); }
   catch(e){ console.warn('[mlstore] res send',e); }
   finally{ if(btn) btn.disabled=false; _mlsResBtnSync(); setTimeout(_mlsResBtnSync,2500); }
 }
@@ -77953,7 +77971,7 @@ async function sendResult(oid){
 
 /* ───────── التنظيف الدوري (يُبقي الخادم شبه فارغ) ───────── */
 async function cleanup(){
-  if(!M.conn) return; ledHeal(); try{ chatCleanup(); }catch(e){} var c=cfg(), now=Date.now(), ret=Math.max(1,Math.min(14,+(c.info&&c.info.ret)||3))*864e5;
+  if(!M.conn) return; ledHeal(); try{ chatCleanup(); }catch(e){} try{ khCleanup(); }catch(e){} var c=cfg(), now=Date.now(), ret=Math.max(1,Math.min(14,+(c.info&&c.info.ret)||3))*864e5;
   var ks=Object.keys(M.orders);
   for(var i=0;i<ks.length;i++){ var oid=ks[i], o=M.orders[oid], u=o.upd||o.ts||0;
     try{
@@ -79748,11 +79766,160 @@ async function sendForReq(rid){
   if(M.busy[oid]) return notif('جاري الإرسال','النتيجة قيد التحضير الآن','info');
   await sendResult(oid);
 }
+/* ═══════════ 🔗 باركود «خليك» لملف المراجع + إرسال أي نتيجة عبر خليك (بلا طلب من المتجر) ═══════════
+   • لكل ملف مراجع رمز ثابت (24 حرفاً) مشتق من المفتاح السري للمتجر ورقم الملف ⇒ نفس الرمز على كل
+     حاسبات المختبر بلا تخزين ولا مزامنة، ولا يمكن تخمينه بدون المفتاح السري.
+   • الباركود (وصل الحساب / «طباعة باركود خليك») = رابط المتجر ‎?c=CODE&k=TOKEN‎:
+     كاميرا الهاتف أو Google Lens ⇒ صفحة تنزيل «خليك» ⇒ يفتح التطبيق هذا المختبر ويربط حساب المراجع
+     بالملف (stores/<sid>/pl/<TOKEN> = {u}) مرة واحدة فقط — لا يُكتب فوق ربط موجود.
+   • الإرسال: الملف في stores/<sid>/res/<tk> (نفس مسار نتائج المتجر) + مؤشر pr/<uid>/<id> للمراجع
+     + رسالة «نتيجتك جاهزة» في المراسلة العامة (lx) ⇒ الإشعار يصل بخادم الإشعارات الحالي بلا تعديل.
+   • المراجع غير المربوط ⇒ لا يُرسل شيء، وتظهر تعليمات الربط. */
+var RX_PK=/^[A-Za-z0-9]{24}$/, KH_NOLINK_TTL=30000, _khTokC={}, _khNo={};
+function khLKey(){ var c=cfg(); return DB._pfx()+'mlsKhL_'+(c?c.sid:''); }
+function khSKey(){ var c=cfg(); return DB._pfx()+'mlsKhS_'+(c?c.sid:''); }
+function khGet(key){ try{ var v=JSON.parse(localStorage.getItem(key)||'{}'); return (v&&typeof v==='object')?v:{}; }catch(e){ return {}; } }
+function khPut(key, v){ try{ localStorage.setItem(key, JSON.stringify(v)); }catch(e){} }
+async function khTok(pid){
+  var c=cfg(); pid=String(pid==null?'':pid).trim();
+  if(!c || !c.sid || !c.secret || !pid) return '';
+  var key=c.sid+'|'+pid; if(_khTokC[key]) return _khTokC[key];
+  var h=new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('khk|'+c.secret+'|'+pid)));
+  var A='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', s='';
+  for(var i=0;i<24;i++) s+=A[h[i]%62];
+  return (_khTokC[key]=s);
+}
+/* رابط باركود «خليك» لملف المراجع ('' إن لم يكن متجر خليك مفعّلاً على هذه الحاسبة) */
+async function khUrl(pid){
+  var c=cfg(); if(!c || c.on===false || !c.code) return '';
+  var k=await khTok(pid); return k ? storeLink()+'&k='+k : '';
+}
+/* حالة ربط المراجع: linked {uid} · nolink · off (لا متجر/لا ملف) · err (تعذّر التحقق) */
+async function khState(pid, fresh){
+  var c=cfg(); if(!c || c.on===false) return {st:'off'};
+  var k=await khTok(pid); if(!k) return {st:'off'};
+  var L=khGet(khLKey());
+  if(!fresh && L[k] && RX_UID.test(L[k].u||'')) return {st:'linked', uid:L[k].u, k:k};
+  if(!fresh && _khNo[k] && Date.now()-_khNo[k]<KH_NOLINK_TTL) return {st:'nolink', k:k};
+  if(!M.conn || !M.db || M.sid!==c.sid) return {st:'err', k:k};
+  try{
+    var v=(await M.db.ref('stores/'+M.sid+'/pl/'+k).once('value')).val();
+    if(v && typeof v.u==='string' && RX_UID.test(v.u)){ L[k]={u:v.u, ts:+v.ts||Date.now()}; khPut(khLKey(), L); delete _khNo[k]; return {st:'linked', uid:v.u, k:k}; }
+    if(L[k]){ delete L[k]; khPut(khLKey(), L); }
+    _khNo[k]=Date.now();
+    return {st:'nolink', k:k};
+  }catch(e){ console.warn('[mlstore] kh state', e); return {st:'err', k:k}; }
+}
+/* ⚠️ المراجع لم يربط حسابه ⇒ لا إرسال + تعليمات (وزر طباعة باركود خليك) */
+async function khNotLinked(req){
+  var r=await dlg({ title:'⚠️ المراجع لم يربط حسابه بتطبيق «خليك»', ok:'🔳 طباعة باركود خليك', html:
+    '<div style="font-size:13px;line-height:1.9">'+
+    '<div style="background:rgba(255,170,0,.12);border:1px solid rgba(255,170,0,.45);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:800">لم تُرسل النتيجة — تصل نتائج «خليك» فقط للمراجع الذي ربط حسابه بملفه في المختبر.</div>'+
+    '<b>طريقة الربط (مرة واحدة فقط لكل مراجع):</b>'+
+    '<ol style="margin:6px 22px 10px 0;padding:0">'+
+    '<li>اطبع للمراجع <b>«باركود خليك»</b> من الزر أدناه، أو أعطه <b>وصل الحساب</b> — الباركود مطبوع عليه.</li>'+
+    '<li>يمسح المراجع الباركود بكاميرا هاتفه أو Google Lens ⇒ يثبّت تطبيق «خليك» ويفتح مختبرك مباشرة.</li>'+
+    '<li>يُربط حسابه بملفه تلقائياً. بعدها اضغط «إرسال عبر خليك» مرة أخرى.</li></ol>'+
+    '<div class="mls-muted" style="font-size:12px">بعد الربط تصل كل نتائجه القادمة بضغطة «إرسال عبر خليك» — بلا مسح جديد.<br>المريض: <b>'+esc(req.patientName||'')+'</b> · رقم الملف: <b dir="ltr">'+esc(req.patientId||'')+'</b></div></div>' });
+  if(r && typeof window.printKhalikQR==='function') window.printKhalikQR(req.id);
+  return false;
+}
+/* 🛵 إرسال نتيجة أي طلب (ليس من المتجر) لتطبيق المراجع المربوط */
+async function sendDirect(rid){
+  if(!sp('store_orders')) return spDeny('إرسال النتائج عبر خليك');
+  var req=null; try{ req=(requests||[]).find(function(r){ return r && r.id===rid; }); }catch(e){}
+  if(!req) return;
+  if(req.storeOid) return sendForReq(rid);
+  var c=cfg();
+  if(!c || c.on===false) return notif('متجر خليك غير مفعّل','فعّل «طلبات المتجر» أولاً حتى تُرسل النتائج عبر خليك','warning');
+  if(!req.patientId) return notif('لا يوجد ملف مريض','هذا الطلب غير مرتبط بملف مريض — لا يمكن إرساله عبر خليك','warning');
+  if(!M.db || !M.conn) return notif('غير متصل بخليك','تحقّق من الاتصال بالإنترنت ثم أعد المحاولة (افتح «طلبات المتجر» للتأكد من الاتصال)','warning');
+  var bk='d'+rid; if(M.busy[bk]) return notif('جاري الإرسال','النتيجة قيد التحضير الآن','info');
+  M.busy[bk]=1;
+  try{
+    var st=await khState(req.patientId, true);
+    if(st.st==='err') return notif('تعذّر التحقق من ربط المراجع','تحقّق من الاتصال ثم أعد المحاولة','error');
+    if(st.st!=='linked') return khNotLinked(req);
+    var hasRes=req.results && Object.keys(req.results).some(function(k){ var v=req.results[k]; return v!=null && String(typeof v==='object'?(v.value!=null?v.value:''):v).trim()!==''; });
+    if(!hasRes && !confirm('لا تظهر نتائج مُدخلة لهذا الطلب. إرسال التقرير على أي حال؟')) return;
+    var pages=collectPages(req), bytes=null, how='vector';
+    try{ bytes=await vectorPdf(pages); }catch(e){ console.warn('[mlstore] vector pdf',e); bytes=null; }
+    if(!bytes){ how='raster'; bytes=await rasterPdf(req); }
+    if(!bytes || bytes.length<500) throw new Error('فشل توليد ملف PDF');
+    var b64=bytesToB64(bytes);
+    if(b64.length>7900000) throw new Error('حجم التقرير كبير جداً ('+Math.round(bytes.length/1024)+' KB)');
+    var tk=rand(40), id=rand(20), name=('نتيجة '+(req.patientName||'')+' '+(req.date||'')).trim().slice(0,110);
+    var labNm=String((c.info&&c.info.nm)||'').slice(0,80);
+    var res=M.db.ref('stores/'+M.sid+'/res/'+tk);
+    await res.set({d:b64, n:name, oid:id, ts:TS()});
+    var ptr={s:M.sid, k:st.k, r:tk, n:name, ts:TS()}; if(labNm) ptr.l=labNm;
+    try{ await M.db.ref('pr/'+st.uid+'/'+id).set(ptr); }
+    catch(e){
+      res.remove().catch(function(){});
+      if(e && e.code==='PERMISSION_DENIED'){                 // فُكّ الربط لحظة الإرسال (أو قواعد Firebase غير محدّثة)
+        var L=khGet(khLKey()); delete L[st.k]; khPut(khLKey(), L);
+        var again=await khState(req.patientId, true);
+        if(again.st==='nolink') return khNotLinked(req);
+        throw new Error('رُفض الإرسال — تأكّد من نشر قواعد Firebase الجديدة (pl و pr)');
+      }
+      throw e;
+    }
+    // إعادة إرسال لنفس الطلب ⇒ تُحذف النسخة السابقة إن لم يُنزّلها المراجع بعد (تصله الأحدث فقط)
+    var S=khGet(khSKey()), prev=S[rid];
+    if(prev && prev.tk && prev.tk!==tk){
+      M.db.ref('stores/'+M.sid+'/res/'+prev.tk).remove().catch(function(){});
+      if(RX_UID.test(prev.u||'') && /^[A-Za-z0-9]{20}$/.test(prev.id||'')) M.db.ref('pr/'+prev.u+'/'+prev.id).remove().catch(function(){});
+    }
+    S[rid]={tk:tk, id:id, u:st.uid, ts:Date.now()}; khPut(khSKey(), S);
+    // 🔔 الإشعار: رسالة في المراسلة العامة مع المراجع (نفس طريق ردود المختبر) — تظهر أيضاً في «الرسائل»
+    var tid=LXP+st.uid, C=getChats(), cc=C[tid]||(C[tid]={ms:[],un:0,lt:0,gen:1});
+    if(!cc.nm && req.patientName) cc.nm=String(req.patientName).slice(0,80);
+    putChats(C);
+    lxSend(tid, st.uid, '📄 نتيجة تحاليلك جاهزة'+(req.date?' ('+req.date+')':'')+' — وصلت إلى «نتائجي» في تطبيق خليك.');
+    notif('تم الإرسال عبر خليك','وصلت النتيجة لتطبيق المراجع ('+Math.round(bytes.length/1024)+' KB'+(how==='raster'?'، الطريقة الاحتياطية':'')+') — تُحذف من الخادم فور تنزيلها','success');
+    return true;
+  }catch(e){ console.warn('[mlstore] direct send',e); notif('تعذّر إرسال النتيجة', e&&e.message||'', 'error'); }
+  finally{ delete M.busy[bk]; }
+}
+/* 🔓 فكّ الربط (تغيّر هاتف المراجع أو حسابه) ⇒ نفس الباركود يُربط من جديد عند مسحه */
+async function khUnlink(pid){
+  var k=await khTok(pid); if(!k) return false;
+  if(!M.db || !M.conn) { notif('غير متصل بخليك','تحقّق من الاتصال ثم أعد المحاولة','warning'); return false; }
+  try{ await M.db.ref('stores/'+M.sid+'/pl/'+k).remove(); }
+  catch(e){ notif('تعذّر فكّ الربط', (e&&e.code==='PERMISSION_DENIED')?'تأكّد من نشر قواعد Firebase الجديدة':'تحقّق من الاتصال', 'error'); return false; }
+  var L=khGet(khLKey()); delete L[k]; khPut(khLKey(), L); _khNo[k]=Date.now();
+  notif('تم فكّ الربط','يمكن للمراجع الآن مسح باركود خليك من جديد لربط حسابه','success');
+  return true;
+}
+/* 🧹 نتائج «خليك» المباشرة التي لم يُنزّلها المراجع خلال مدة الاحتفاظ ⇒ تُحذف من الخادم */
+function khCleanup(){
+  var c=cfg(); if(!c || !M.conn) return;
+  var ret=Math.max(1,Math.min(14,+(c.info&&c.info.ret)||3))*864e5, now=Date.now(), S=khGet(khSKey()), ch=false;
+  Object.keys(S).forEach(function(rid){ var x=S[rid];
+    if(!x || now-(+x.ts||0)<=ret) return;
+    if(/^[A-Za-z0-9]{40}$/.test(x.tk||'')) M.db.ref('stores/'+M.sid+'/res/'+x.tk).remove().catch(function(){});
+    if(RX_UID.test(x.u||'') && /^[A-Za-z0-9]{20}$/.test(x.id||'')) M.db.ref('pr/'+x.u+'/'+x.id).remove().catch(function(){});
+    delete S[rid]; ch=true; });
+  if(ch) khPut(khSKey(), S);
+}
+/* قبل طباعة باركود خليك: المراجع مربوط ⇒ تنبيه + خيار فكّ الربط. يُعيد 'print' للمتابعة */
+async function khPrintAsk(pid, name){
+  var st=await khState(pid, false); if(st.st!=='linked') return 'print';
+  var r=await dlg({ title:'🔗 المراجع مربوط بتطبيق «خليك»', ok:'🖨️ طباعة الباركود', html:
+    '<div style="font-size:13px;line-height:1.9">المراجع <b>'+esc(name||'')+'</b> ربط حسابه بملفه — نتائجه تصله بضغطة «إرسال عبر خليك».'+
+    '<div class="mls-muted" style="font-size:12px;margin-top:6px">إن تغيّر هاتفه أو حسابه ولم تعد تصله النتائج: اضغط «فكّ الربط» ثم يمسح الباركود من جديد.</div>'+
+    '<div style="margin-top:12px"><button class="btn btn-s" data-pick="unlink">🔓 فكّ الربط</button></div></div>' });
+  if(!r) return null;
+  if(r.pick==='unlink'){ if(confirm('فكّ ربط هذا المراجع بتطبيق خليك؟ لن تصله النتائج حتى يمسح الباركود من جديد.')) await khUnlink(pid); return null; }
+  return 'print';
+}
 function orderState(oid){ var o=oid&&M.orders[oid]; return o?o.st:null; }
 window.MLStore = { onShow:function(){ M.accOpen=null; render(); }, publish:function(){ return publish(false); }, sendForReq:sendForReq, orderState:orderState, _m:M,
   hasStore:function(){ return !!cfg(); }, canEnable:function(){ return !cfg() && !syncPending() && defaultReady(); }, enable:function(){ return enableStore(); },
   /* تقرير الطلب بصيغة PDF — نفس صفحات الطباعة تماماً (يُستخدم أيضاً لإرسال النتيجة لبرنامج العيادة) */
-  pdfForReq:async function(req){ var pages=collectPages(req), b=null; try{ b=await vectorPdf(pages); }catch(e){ b=null; } if(!b) b=await rasterPdf(req); return b; } };
+  pdfForReq:async function(req){ var pages=collectPages(req), b=null; try{ b=await vectorPdf(pages); }catch(e){ b=null; } if(!b) b=await rasterPdf(req); return b; },
+  /* 🔗 باركود «خليك» لملف المراجع + إرسال أي نتيجة للمراجع المربوط */
+  khUrl:khUrl, khState:khState, sendDirect:sendDirect, khUnlink:khUnlink, khPrintAsk:khPrintAsk };
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
@@ -80674,7 +80841,7 @@ window._cultPrintAppt = async function(){
 /* ══════════════════════════════════════════════════════════════
    4) 🧾 وصل الحساب — 58 ملم
    ══════════════════════════════════════════════════════════════ */
-function _buildReceipt(req, bcMarkup, bcId){
+function _buildReceipt(req, bcMarkup, bcId, khPng){
   var pt=_pt(req), s=_S(), now=_now(), SZ=_rcSize();
   var list=_testsOf(req);
   var inv=(typeof invoices!=='undefined' ? invoices : []).find(function(i){ return i && i.reqId===req.id; }) || null;
@@ -80725,7 +80892,10 @@ function _buildReceipt(req, bcMarkup, bcId){
     '.tm{font-size:8pt;margin-top:1mm;font-weight:700}' +
     '.bc{margin:1.8mm auto .4mm;text-align:center}' +
     '.bc img,.bc svg{display:block;max-width:100%;height:auto;margin:0 auto}' +
-    '.bcn{font-family:"Courier New",monospace;font-size:8pt;font-weight:900;letter-spacing:1.5px;text-align:center;direction:ltr;margin-bottom:.6mm}';
+    '.bcn{font-family:"Courier New",monospace;font-size:8pt;font-weight:900;letter-spacing:1.5px;text-align:center;direction:ltr;margin-bottom:.6mm}' +
+    '.kh{display:flex;align-items:center;gap:2mm;margin:1.8mm 0 .4mm;border:0.35mm solid #000;border-radius:1.6mm;padding:1.2mm}' +
+    '.kh img{width:20mm;height:20mm;flex:none;display:block;image-rendering:pixelated}' +
+    '.kht{font-size:7.8pt;font-weight:700;line-height:1.45}.kht b{display:block;font-size:9pt;font-weight:900}';
 
   var status = '';
   if(inv){
@@ -80762,6 +80932,8 @@ function _buildReceipt(req, bcMarkup, bcId){
     // 🔖 باركود طلب المريض — فوق حالة الدفع (نفس رقم ملصق التيوب/ورقة العمل)
     (bcMarkup ? '<div class="bc">'+bcMarkup+'</div>' + (bcId ? '<div class="bcn">'+_esc(bcId)+'</div>' : '') : '') +
     (status ? '<div class="c" style="font-size:9.4pt;font-weight:900;margin-top:.8mm">'+status+'</div>' : '') +
+    // 🔳 باركود «خليك» — يربط المراجع بملفه فتصله نتائجه على التطبيق (يظهر فقط إن كان متجر خليك مفعّلاً)
+    _khReceiptBox(khPng) +
     '<div class="hr"></div>' +
     '<div class="c thx">شكراً لثقتكم — نتمنى لكم دوام الصحة</div>' +
     '<div class="c tm">MedLab Pro</div>' +
@@ -80780,7 +80952,9 @@ async function _printReceipt(reqId, silentNotif){
       : String(req.orderNo||_rpt.id||req.id||'').replace(/[^0-9A-Za-z]/g,'');
     var _bc = '';
     try{ _bc = await _barcodePng(_bcId); }catch(_){ _bc=''; }
-    var html = _buildReceipt(req, _bc, _bcId), SZ = _rcSize();
+    var _kh = '';
+    try{ _kh = _khQrPng(await _khUrlFor(req)); }catch(_){ _kh=''; }
+    var html = _buildReceipt(req, _bc, _bcId, _kh), SZ = _rcSize();
     var hmm  = SZ.h;
     if(!hmm){                                   // تلقائي: طول الوصل = طول المحتوى الفعلي
       hmm = await _measureMM(html, SZ.w);
@@ -80791,6 +80965,93 @@ async function _printReceipt(reqId, silentNotif){
     if(ok && !silentNotif) _notif('🖨️ تم','🧾 أُرسل وصل الحساب للطباعة','success');
   }catch(e){ console.warn('[receipt]', e); _notif('خطأ','تعذّرت طباعة وصل الحساب','error'); }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   6) 🔳 باركود «خليك» — يربط المراجع بملفه فتصله نتائجه على تطبيق «خليك»
+      • على وصل الحساب: 20 ملم (يُقرأ بسهولة ولا يطيل الوصل).
+      • زر «طباعة باركود خليك»: على ورقة العمل (طابعتها ومقاسها) إن كانت طباعتها التلقائية مفعّلة،
+        وإلا على A4 بطابعة النتائج (التقارير).
+      • الرابط والرمز من وحدة متجر خليك (MLStore.khUrl) — بلا متجر مفعّل لا يُطبع شيء.
+   ══════════════════════════════════════════════════════════════ */
+function _khQrPng(url){
+  try{
+    if(!url || typeof _mlQRGen!=='function') return '';
+    var qr=_mlQRGen(0,'M'); qr.addData(url,'Byte'); qr.make();
+    var n=qr.getModuleCount(), m=2, sc=10, W=(n+2*m)*sc, cv=document.createElement('canvas');
+    cv.width=W; cv.height=W;
+    var c=cv.getContext('2d'); c.fillStyle='#fff'; c.fillRect(0,0,W,W); c.fillStyle='#000';
+    for(var r=0;r<n;r++) for(var k=0;k<n;k++) if(qr.isDark(r,k)) c.fillRect((k+m)*sc,(r+m)*sc,sc,sc);
+    return cv.toDataURL('image/png');
+  }catch(e){ console.warn('[khqr]', e); return ''; }
+}
+async function _khUrlFor(req){
+  try{
+    var pt=_pt(req), pid=pt.id||req.patientId;
+    return (pid && window.MLStore && typeof MLStore.khUrl==='function') ? ((await MLStore.khUrl(pid))||'') : '';
+  }catch(e){ return ''; }
+}
+/* مربع الوصل: باركود + سطران */
+function _khReceiptBox(png){
+  if(!png) return '';
+  return '<div class="kh"><img src="'+png+'" alt="QR"><div class="kht"><b>نتائجك على هاتفك</b>امسح الباركود بكاميرا هاتفك وثبّت تطبيق «خليك» — تصلك نتائجك عليه مباشرة</div></div>';
+}
+function _buildKhQR(req, pt, png, SZ){
+  var s=_S(), now=_now(), z=SZ.z||1;
+  var qmm=Math.max(40, Math.min(60, Math.round(Math.min(SZ.w, SZ.h)*0.36)));
+  var css=
+    '*{margin:0;padding:0;box-sizing:border-box}' +
+    '@page{size:'+SZ.w+'mm '+SZ.h+'mm;margin:0}' +
+    'html,body{width:'+SZ.w+'mm;background:#fff}' +
+    'body{font-family:'+FONT+';color:#000;padding:8mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.card{zoom:'+z+';border:0.6mm solid #5b21b6;border-radius:5mm;padding:6mm 6mm 5mm;text-align:center;max-width:150mm;margin:0 auto}' +
+    '.lab{font-size:15pt;font-weight:900;line-height:1.3}' +
+    '.sub{font-size:9pt;font-weight:700;margin-top:.8mm;color:#333}' +
+    '.ttl{display:inline-block;margin:4mm 0 2mm;background:#5b21b6;color:#fff;border-radius:10mm;padding:1.4mm 7mm;font-size:13pt;font-weight:900}' +
+    '.lead{font-size:10.5pt;font-weight:800;margin-bottom:3mm}' +
+    '.pt{display:flex;justify-content:center;gap:6mm;flex-wrap:wrap;font-size:10pt;font-weight:800;margin-bottom:3mm}' +
+    '.pt span b{font-weight:900}' +
+    '.qr{display:block;width:'+qmm+'mm;height:'+qmm+'mm;margin:1mm auto 3mm;image-rendering:pixelated}' +
+    'ol{text-align:right;margin:0 6mm 0 0;padding:0 5mm 0 0;font-size:10pt;font-weight:700;line-height:1.75}' +
+    '.note{margin-top:3mm;font-size:8.6pt;font-weight:800;color:#5b21b6}' +
+    '.tm{margin-top:2mm;font-size:7.5pt;color:#555}';
+  return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>باركود خليك</title><style>'+css+'</style></head><body><div class="card">' +
+    '<div class="lab">'+_esc(s.name||'المختبر الطبي')+'</div>' +
+    (s.addr ? '<div class="sub">'+_esc(s.addr)+'</div>' : '') +
+    (s.phone ? '<div class="sub">هاتف: '+_esc(s.phone)+'</div>' : '') +
+    '<div class="ttl">باركود خليك — نتائجك على هاتفك</div>' +
+    '<div class="lead">امسح الباركود مرة واحدة فقط، وتصلك كل نتائج تحاليلك على تطبيق «خليك»</div>' +
+    '<div class="pt"><span>المريض: <b>'+_esc(pt.name||req.patientName||'—')+'</b></span><span>رقم الملف: <b dir="ltr">'+_esc(pt.id||req.patientId||'—')+'</b></span></div>' +
+    '<img class="qr" src="'+png+'" alt="QR">' +
+    '<ol>' +
+      '<li>افتح كاميرا هاتفك أو Google Lens ووجّهها نحو الباركود، ثم اضغط الرابط.</li>' +
+      '<li>ثبّت تطبيق «خليك» — يفتح مختبرنا مباشرة.</li>' +
+      '<li>يُربط ملفك تلقائياً، وتصلك نتائجك القادمة بإشعار وتُحفظ في «نتائجي».</li>' +
+    '</ol>' +
+    '<div class="note">هذا الباركود خاص بملفك — لا تشاركه مع غيرك.</div>' +
+    '<div class="tm">'+now.date+' · '+now.time+'</div>' +
+  '</div></body></html>';
+}
+window.printKhalikQR = async function(reqId){
+  var id=reqId||_curReqId();
+  if(!id){ _notif('تنبيه','اختر طلباً أولاً','warning'); return; }
+  var req=_req(id);
+  if(!req){ _notif('خطأ','الطلب غير موجود','error'); return; }
+  var ML=window.MLStore;
+  if(!(ML && typeof ML.hasStore==='function' && ML.hasStore())){ _notif('متجر خليك غير مفعّل','فعّل «طلبات المتجر» أولاً — باركود خليك يربط المراجع بمتجرك في تطبيق خليك','warning'); return; }
+  var pt=_pt(req), pid=pt.id||req.patientId;
+  if(!pid){ _notif('لا يوجد ملف مريض','هذا الطلب غير مرتبط بملف مريض','warning'); return; }
+  var url=await _khUrlFor(req), png=_khQrPng(url);
+  if(!url || !png){ _notif('خطأ','تعذّر تجهيز باركود خليك — تحقّق من تفعيل متجر خليك على هذه الحاسبة','error'); return; }
+  // مربوط مسبقاً ⇒ يُعرض ذلك مع خيار فكّ الربط (تغيّر هاتف المراجع أو حسابه)
+  try{ if(typeof ML.khPrintAsk==='function' && (await ML.khPrintAsk(pid, pt.name||req.patientName))!=='print') return; }catch(e){}
+  var s=_S(), ws=(s.autoPrintWorksheet===true), SZ, printer, std;
+  if(ws){ var W=_wsSize(); SZ={w:W.w, h:W.h, z:W.z}; printer=s.printerWorksheet||''; std=(W.mode==='custom') ? '' : W.autoPaper; }
+  else { SZ={w:210, h:297, z:1}; printer=s.printerMain||''; std='A4'; }
+  try{
+    var ok=await _printHTML(_buildKhQR(req, pt, png, SZ), printer, SZ.w, SZ.h, 'باركود خليك', std);
+    if(ok) _notif('🖨️ تم','🔳 أُرسل باركود خليك للطباعة'+(ws?' (ورقة العمل)':' (A4)'),'success');
+  }catch(e){ console.warn('[khqr print]', e); _notif('خطأ','تعذّرت طباعة باركود خليك','error'); }
+};
 
 /* ── أزرار واجهة إدخال النتائج ── */
 window.printWorksheetFromResults = function(){
