@@ -8391,6 +8391,8 @@ body.light-mode .att-cam-ph .btn,body.light-mode .att-cam-ph .btn *{color:#fffff
           <option value="all">كل الأجهزة</option>
         </select>
       </div>
+      <div class="fg"><label class="fl">رقم القناة في هذا الجهاز (اختياري)</label><input class="fc" id="lis-map-channel" placeholder="مثال: 433" inputmode="numeric">
+        <div style="font-size:10px;color:var(--text2);margin-top:4px">💡 لنفس التحليل على أكثر من جهاز (مثل c111 عدد ٢): أضف الربط مرة لكل جهاز — اختر الجهاز واكتب رقمه فيه.</div></div>
       <div class="fg"><label class="fl">ملاحظة</label><input class="fc" id="lis-map-note" placeholder="ملاحظة اختيارية..."></div>
     </div>
     <div class="mftr">
@@ -19679,6 +19681,7 @@ function _autoSaveResults(){
     if(tech) req.tech=tech.value;
     const rd=document.getElementById('res-date');
     if(rd) req.resultDate=rd.value;
+    const rn=document.getElementById('res-notes');
     if(rn) req.resultNotes=rn.value;
     // تحديث الحالة تلقائياً: إذا كل التحاليل العادية مكتملة → done، وإلا → inprogress
     const regularTests=reqTests.filter(function(t){return !t.isSpecialExam;});
@@ -25735,6 +25738,17 @@ function buildPrintHTML(req, opts){
         <div style="flex:2;padding:2px 4px;text-align:center;font-size:${_fsPrev};font-weight:600">${p.prevHtml}</div>
       </div>`;
   }
+  // 📝 سطر ملاحظة التحليل أسفل صفه — يطابق بنية كل نموذج (جدول CBC / صفوف ابن البيطار / div)
+  function _tplNoteRow(note){
+    const txt=(note===undefined||note===null)?'':String(note).trim();
+    if(!txt) return '';
+    const safe=txt.replace(/[&<>"']/g,function(ch){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch];});
+    const inner='<span style="font-weight:800;color:#000">Note:</span> <span dir="auto" style="unicode-bidi:plaintext;white-space:pre-wrap;word-break:break-word">'+safe+'</span>';
+    const css='font-size:'+_fsRef+';font-weight:600;color:#333;font-style:italic;line-height:1.45;page-break-inside:avoid;break-inside:avoid';
+    if(RTPL==='cbc') return '<tr style="background:#fff;page-break-inside:avoid;break-inside:avoid"><td colspan="6" style="padding:2px 8px;border:1px solid #ddd;text-align:left;direction:ltr;'+css+'">'+inner+'</td></tr>';
+    if(RTPL==='alb') return '<div style="margin:0 16.7pt;padding:1pt 6pt 3pt 42.4pt;direction:ltr;text-align:left;'+css+'">'+inner+'</div>';
+    return '<div style="margin:0 6px;padding:0 4px 3px 18px;direction:ltr;text-align:left;'+css+'">'+inner+'</div>';
+  }
   // فاصل الصفوف حسب النموذج
   function _tplRowSep(){
     if(RTPL==='3'){ return `<div style="margin:0 6px;border-top:1px solid #eef1f5"></div>`; }
@@ -26139,6 +26153,8 @@ function buildPrintHTML(req, opts){
         sectionTitle: _secTitleHtml||'',
         _t: t // 🏥 لنموذج ابن البيطار (الاسم الكامل/المختصر + القسم + مدى العمر)
       });
+      // 📝 ملاحظة التحليل (حقل الملاحظة أمام التحليل في إدخال النتائج) — تُطبع أسفل التحليل مباشرة
+      _chunkHtml+=_tplNoteRow(req.resultNotesPer && req.resultNotesPer[t.id]);
       // فاصل بين تحليل وتحليل
       const _testDotted=settings.div_test_dotted;
       const _testSolid=settings.div_test_solid;
@@ -53490,6 +53506,48 @@ async function lisHandleHl7Query(info){
 // عبر عمود "القناة" في جدول الربط، ثم نرد عبر c111:queryResponse.
 // معزول تماماً — لا يمسّ HL7/MAGLUMI/BC-5000.
 // ═══════════════════════════════════════════════════════════════
+// 🔗 c111 متعدد الأجهزة: نفس التحليل يمكن ربطه أكثر من مرة (رابط لكل جهاز برقم قناة مختلف).
+//   يُختار رابط الجهاز السائل أولاً (حقل «الجهاز» ثم «جهاز الإرسال»)، ثم الرابط العام
+//   (كل الأجهزة)، وإلا أول رابط — وهو نفس السلوك السابق تماماً عند عدم معرفة الجهاز.
+function _lisMapForCodeDev(code, devId){
+  var C=String(code==null?'':code).trim().toUpperCase();
+  if(!C) return null;
+  var list=(typeof lisMappings!=='undefined'?lisMappings:[]).filter(function(m){
+    return m && _lisMedlabCode(m) && String(_lisMedlabCode(m)).toUpperCase()===C;
+  });
+  if(!list.length) return null;
+  if(devId){
+    var own=list.find(function(m){ return String(m.device||'')===String(devId); })
+         || list.find(function(m){ return String(m.pushDevice||'')===String(devId); });
+    if(own) return own;
+    var gen=list.find(function(m){ return !m.device || m.device==='all'; });
+    if(gen) return gen;
+  }
+  return list[0];
+}
+// معرّف جهاز c111 الذي أرسل الاستعلام (deviceId من main.js، أو بالاسم)
+function _lisC111QueryDevId(info){
+  if(!info) return '';
+  var devs=(typeof lisDevices!=='undefined'?lisDevices:[]);
+  if(info.deviceId && devs.some(function(d){ return d && d.id===info.deviceId; })) return info.deviceId;
+  if(info.name){
+    var byName=devs.find(function(d){ return d && d.name && String(d.name).trim()===String(info.name).trim(); });
+    if(byName) return byName.id;
+  }
+  return info.deviceId||'';
+}
+// رقم القناة الوارد من جهاز c111 → كود MedLab، مع تفضيل روابط نفس الجهاز
+function _lisC111ResolveCode(code, devObj){
+  var dc=String(code==null?'':code).trim().toUpperCase();
+  var id=devObj && devObj.id;
+  if(id && /^[0-9]+$/.test(dc)){
+    var maps=(typeof lisMappings!=='undefined'?lisMappings:[]);
+    var m=maps.find(function(x){ return x && String(x.device||'')===id && String(x.channel||'').trim()===dc; })
+       || maps.find(function(x){ return x && String(x.pushDevice||'')===id && String(x.channel||'').trim()===dc; });
+    if(m) return _lisMedlabCode(m);
+  }
+  return lisResolveCode(code);
+}
 async function lisHandleC111Query(info){
   // 🟩 NX600 يمرّ عبر نفس القناة (بلا preload جديد) لكن بمعالج مستقل تماماً:
   //    استعلاماته مختلفة البنية (فهرس قائمة عمل §4.1 · بيانات عيّنة §4.3).
@@ -53511,6 +53569,7 @@ async function lisHandleC111Query(info){
   if(_isWbTube) lisAddLog('astm','🩸 تيوب EDTA (تراكمي) — '+sidRaw+' → المريض '+sid);
   if(_isActhTube) lisAddLog('astm','🧊 تيوب ACTH (بلازما) — '+sidRaw+' → العينة '+sid);
   const _devLabel = _isChorusQ ? 'Chorus TRIO' : (_isE411Q ? 'cobas e411' : 'cobas c111');
+  const _c111QDev = _lisC111QueryDevId(info);   // 🔗 لاختيار رقم القناة الخاص بهذا الجهاز
   lisAddLog('astm','🔍 '+_devLabel+' يطلب طلبات العينة — SID:'+sid+
     (_isChorusQ&&info.storable!=null?(' (خانات متاحة: '+info.storable+')'):''));
 
@@ -53582,9 +53641,7 @@ async function lisHandleC111Query(info){
         if(!_reqNeedsSplit){ /* لا تعارض — أرسل كل شيء كالمعتاد */ }
         else if(_isWbTube && !_tIsWb) return;   // تيوب EDTA: تجاهل تحاليل السيرم
         else if(!_isWbTube && _tIsWb) return;   // تيوب السيرم: تجاهل التراكمي
-        const mapping = (typeof lisMappings!=='undefined'?lisMappings:[]).find(m =>
-          _lisMedlabCode(m) && t.code && _lisMedlabCode(m).toUpperCase()===String(t.code).toUpperCase()
-        );
+        const mapping = t.code ? _lisMapForCodeDev(t.code, _c111QDev) : null;
         let hac = '';
         if(mapping){
           if(mapping.channel && /^\d+$/.test(String(mapping.channel).trim())) hac = String(mapping.channel).trim();
@@ -54057,9 +54114,7 @@ async function lisC111PushOrder(deviceId, sampleId, medlabCodes){
   }
   const out = [];
   (medlabCodes||[]).forEach(code => {
-    const mapping = (typeof lisMappings!=='undefined'?lisMappings:[]).find(m =>
-      _lisMedlabCode(m) && _lisMedlabCode(m).toUpperCase()===String(code).toUpperCase()
-    );
+    const mapping = _lisMapForCodeDev(code, deviceId);
     let hac='';
     if(mapping){
       if(mapping.channel && /^\d+$/.test(String(mapping.channel).trim())) hac=String(mapping.channel).trim();
@@ -54541,7 +54596,7 @@ function lisParseASTM(raw,deviceName,devObj){
             sampleId: sid||'SID'+Date.now(),
             patName:  currentPatient?.patName||'',
             deviceCode:testCode,
-            medlabCode:lisResolveCode(testCode),
+            medlabCode:(_isC111?_lisC111ResolveCode(testCode,devObj):lisResolveCode(testCode)),
             value, unit,
             refRange: range,
             flags,
@@ -54554,7 +54609,7 @@ function lisParseASTM(raw,deviceName,devObj){
           // ⭐ c111 فقط: VLDL = TG ÷ ٥ (يُحسب تلقائياً عند وصول الدهون الثلاثية)
           //    مثال: TG=150 → VLDL=30. يُحقن كنتيجة مستقلة كأنها من الجهاز.
           if(_isC111){
-            const _mlCode=(lisResolveCode(testCode)||'').toUpperCase();
+            const _mlCode=(_lisC111ResolveCode(testCode,devObj)||'').toUpperCase();
             const _isTG=(_mlCode==='TG')||['TG','TRIG','TRIGL'].includes(String(testCode||'').toUpperCase());
             if(_isTG){
               const _tgNum=parseFloat(String(value).replace(/[^0-9.\-]/g,''));
@@ -55673,9 +55728,35 @@ function lisRenderMappings(){
             style="width:56px;background:rgba(255,207,90,0.10);border:1px solid rgba(255,207,90,0.35);border-radius:6px;color:#ffcf5a;font-size:10px;padding:2px 5px;text-align:center;font-weight:700">
         </div>` : ''}
       </td>
-      <td style="padding:8px 12px"><span style="background:rgba(0,212,255,0.12);color:var(--primary);border:1px solid rgba(0,212,255,0.3);border-radius:12px;padding:2px 8px;font-size:10px;font-weight:700">${m.device==='all'?'كل الأجهزة':m.device}</span></td>
+      <td style="padding:8px 12px">${_lisMapDevSelHtml(m)}</td>
       <td style="padding:8px 12px"><button class="btn btn-s btn-sm" style="color:var(--danger);border-color:rgba(255,34,68,0.3);padding:3px 8px;font-size:10px" onclick="lisDeleteMapping('${m.id}')">🗑️</button></td>
     </tr>`).join('');
+}
+// 🔗 قائمة اختيار الجهاز لكل ربط (لربط نفس التحليل بأكثر من جهاز بأرقام قنوات مختلفة)
+function _lisMapDevSelHtml(m){
+  const cur=String(m.device||'all');
+  const devs=(typeof lisDevices!=='undefined'?lisDevices:[]).filter(Boolean);
+  const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+  let opts='<option value="all"'+(cur==='all'||!cur?' selected':'')+'>كل الأجهزة</option>';
+  let found=(cur==='all'||!cur);
+  devs.forEach(d=>{ const sel=String(d.id)===cur; if(sel) found=true; opts+='<option value="'+esc(d.id)+'"'+(sel?' selected':'')+'>'+esc(d.name||d.id)+'</option>'; });
+  if(!found) opts+='<option value="'+esc(cur)+'" selected>'+esc(cur)+'</option>';
+  return '<select onchange="lisSetMappingDevice(\''+esc(m.id)+'\', this.value)" style="background:rgba(0,212,255,0.12);color:var(--primary);border:1px solid rgba(0,212,255,0.3);border-radius:12px;padding:2px 6px;font-size:10px;font-weight:700;max-width:150px">'+opts+'</select>';
+}
+function lisSetMappingDevice(id, val){
+  const m=lisMappings.find(x=>x.id===id);
+  if(!m) return;
+  const v=String(val||'all');
+  const dup=lisMappings.find(x=>x!==m && String(x.deviceCode||'').toUpperCase()===String(m.deviceCode||'').toUpperCase() && String(x.device||'')===v);
+  if(dup){
+    showNotif('مكرّر','رمز الجهاز "'+m.deviceCode+'" مربوط أصلاً لهذا الجهاز','warning');
+    lisRenderMappings();
+    return;
+  }
+  m.device=v;
+  lisSaveState();
+  if(typeof lisFlushNow==='function') lisFlushNow();
+  if(typeof lisRenderPushTargets==='function') lisRenderPushTargets();
 }
 // ⭐ حفظ الكود الرقمي (Mindray channel) للتحليل من الجدول مباشرة
 function lisSetMappingChannel(id, val){
@@ -55703,6 +55784,7 @@ function lisAddMapping(){
   document.getElementById('lis-map-device-code').value='';
   document.getElementById('lis-map-medlab-code').value='';
   document.getElementById('lis-map-note').value='';
+  { const _ch=document.getElementById('lis-map-channel'); if(_ch) _ch.value=''; }
   openModal('lis-m-add-mapping');
 }
 // ⭐ يبني القائمة من قاعدة التحاليل الحقيقية (tests) بدلاً من قائمة ثابتة محدودة
@@ -55760,8 +55842,19 @@ function lisSaveMappingItem(){
   const _dup=lisMappings.find(x=>String(x.deviceCode||'').toUpperCase()===dc
                               && String(x.device||'')===String(_devSel||''));
   if(_dup){
-    showNotif('مكرّر','رمز الجهاز "'+dc+'" مربوط أصلاً بـ '+(_lisMedlabCode(_dup)||'')+'','warning');
+    showNotif('مكرّر','رمز الجهاز "'+dc+'" مربوط أصلاً بـ '+(_lisMedlabCode(_dup)||'')+' لنفس الجهاز — لإضافته لجهاز آخر اختر الجهاز من القائمة','warning');
     return;
+  }
+  const _chEl=document.getElementById('lis-map-channel');
+  const _ch=_chEl?String(_chEl.value||'').trim():'';
+  // نفس رقم القناة لنفس الجهاز مستخدم لتحليل آخر ⇒ تعارض
+  if(_ch && _devSel && _devSel!=='all'){
+    const _chDup=lisMappings.find(x=>String(x.device||'')===String(_devSel) && String(x.channel||'').trim()===_ch
+                                   && String(_lisMedlabCode(x)||'').toUpperCase()!==String(mc).toUpperCase());
+    if(_chDup){
+      showNotif('تعارض','رقم القناة '+_ch+' مستخدم لـ '+(_lisMedlabCode(_chDup)||'')+' على نفس الجهاز','warning');
+      return;
+    }
   }
   lisMappings.push({
     id:'lm'+Date.now(),
@@ -55771,6 +55864,7 @@ function lisSaveMappingItem(){
     name:t?(t.nameEn||t.name||''):'',
     device:document.getElementById('lis-map-device-sel').value,
     note:document.getElementById('lis-map-note').value,
+    ...(_ch?{channel:_ch}:{}),
   });
   lisSaveState();
   if(typeof lisFlushNow==='function') lisFlushNow();   // ⭐ حفظ فوري مضمون
@@ -80929,8 +81023,7 @@ function _buildReceipt(req, bcMarkup, bcId, khPng){
     '<div class="ln net"><span>المجموع الكلي</span><span>'+_money(net)+'</span></div>' +
     (inv ? line('المدفوع', _money(paid), 'ok') : '') +
     (inv && due>0 ? line('المتبقي', _money(due), 'ok') : '') +
-    // 🔖 باركود طلب المريض — فوق حالة الدفع (نفس رقم ملصق التيوب/ورقة العمل)
-    (bcMarkup ? '<div class="bc">'+bcMarkup+'</div>' + (bcId ? '<div class="bcn">'+_esc(bcId)+'</div>' : '') : '') +
+    // 🔖 باركود الملف أُزيل من وصل الحساب بطلب المختبر — يبقى باركود «خليك» فقط
     (status ? '<div class="c" style="font-size:9.4pt;font-weight:900;margin-top:.8mm">'+status+'</div>' : '') +
     // 🔳 باركود «خليك» — يربط المراجع بملفه فتصله نتائجه على التطبيق (يظهر فقط إن كان متجر خليك مفعّلاً)
     _khReceiptBox(khPng) +
@@ -80950,8 +81043,7 @@ async function _printReceipt(reqId, silentNotif){
     var _bcId = (typeof _reportBarcodeId==='function')
       ? _reportBarcodeId(req.orderNo, _rpt.barcode, _rpt.id, req.id)
       : String(req.orderNo||_rpt.id||req.id||'').replace(/[^0-9A-Za-z]/g,'');
-    var _bc = '';
-    try{ _bc = await _barcodePng(_bcId); }catch(_){ _bc=''; }
+    var _bc = '';   // باركود الملف لم يعد يُطبع في الوصل
     var _kh = '';
     try{ _kh = _khQrPng(await _khUrlFor(req)); }catch(_){ _kh=''; }
     var html = _buildReceipt(req, _bc, _bcId, _kh), SZ = _rcSize();
