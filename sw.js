@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medlab-pro-v2.2';
+const CACHE_NAME = 'medlab-pro-v2.3';
 
 const ASSETS_TO_CACHE = [
   './',

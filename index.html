@@ -1973,6 +1973,29 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield;}
   transition:all 0.3s;
 }
 .chat-toggle-btn:hover{width:36px;box-shadow:6px 0 20px rgba(0,212,255,0.5);}
+/* 👈 مؤشر رسالة غير مقروءة بجانب تبويب المحادثات (لا يلتقط النقرات) */
+.chat-toggle-btn .chat-new-hint{
+  position:absolute;left:calc(100% + 8px);top:50%;transform:translateY(-50%);
+  display:none;align-items:center;gap:6px;pointer-events:none;white-space:nowrap;
+  padding:5px 11px 5px 9px;border-radius:999px;
+  background:linear-gradient(135deg,rgba(255,77,109,.96),rgba(217,4,41,.96));
+  color:#fff;font:800 11.5px 'Cairo',sans-serif;
+  box-shadow:0 6px 18px rgba(217,4,41,.38),0 0 0 1px rgba(255,255,255,.18) inset;
+}
+.chat-toggle-btn .chat-new-hint{direction:ltr}
+.chat-toggle-btn .chat-new-hint .chi{order:-1;font-size:17px;line-height:1;display:inline-block;animation:chiPoint 1.1s ease-in-out infinite}
+.chat-toggle-btn .chat-new-hint::before{content:'';position:absolute;right:100%;top:50%;transform:translateY(-50%);
+  border:6px solid transparent;border-right-color:rgba(255,77,109,.96)}
+.chat-toggle-btn.has-unread .chat-new-hint{display:flex;animation:chiIn .35s ease-out}
+.chat-toggle-btn.has-unread{animation:chiRing 1.8s ease-out infinite}
+@keyframes chiPoint{0%,100%{transform:translateX(0)}50%{transform:translateX(-6px)}}
+@keyframes chiIn{from{opacity:0;transform:translate(10px,-50%)}to{opacity:1;transform:translate(0,-50%)}}
+@keyframes chiRing{0%{box-shadow:4px 0 16px rgba(0,212,255,.3),0 0 0 0 rgba(255,77,109,.55)}70%{box-shadow:4px 0 16px rgba(0,212,255,.3),0 0 0 12px rgba(255,77,109,0)}100%{box-shadow:4px 0 16px rgba(0,212,255,.3),0 0 0 0 rgba(255,77,109,0)}}
+/* 🔔 زر الإشعارات: أحمر ويلمع عند وجود إشعار غير مقروء */
+#notif-bell-btn.has-unread{background:linear-gradient(135deg,#ff4d6d,#d90429);border-color:#ff4d6d;color:#fff;animation:nbBlink 1.2s ease-in-out infinite}
+#notif-bell-btn.has-unread .ndot{display:none!important}
+@keyframes nbBlink{0%,100%{box-shadow:0 0 0 0 rgba(255,77,109,.7);filter:brightness(1)}50%{box-shadow:0 0 0 7px rgba(255,77,109,0);filter:brightness(1.3)}}
+@media (prefers-reduced-motion:reduce){#notif-bell-btn.has-unread,.chat-toggle-btn.has-unread,.chat-toggle-btn .chat-new-hint .chi{animation:none}}
 .chat-toggle-btn .chat-unread-dot{
   position:absolute;top:8px;right:-3px;width:10px;height:10px;
   background:var(--danger);border-radius:50%;border:2px solid var(--bg-dark);display:none;
@@ -4044,8 +4067,8 @@ body.light-mode .att-cam-ph .btn,body.light-mode .att-cam-ph .btn *{color:#fffff
                 <button class="btn btn-s rb-file" onclick="resVisitPatientFile()" title="فتح سجل المرضى والبحث عن هذا المريض">🗂️ زيارة الملف</button>
                 <button class="btn btn-s rb-prev" onclick="resPreviewOpen()" title="معاينة كاملة لتقرير هذا المريض مع التكبير والتصغير">👁️ معاينة</button>
                 <button class="btn" id="res-pay-edit-btn" onclick="PayEdit.open()" title="تعديل حالة الدفع أو سداد مبلغ">💳 تعديل الدفع<span class="pe-dot"></span></button>
-                <button class="btn btn-p btn-lg" onclick="openGroupingModalFromInput()">📑 تجميع</button>
-                <button class="btn btn-p btn-lg" style="background:linear-gradient(135deg,#00b4ff,#0066ff);border:none" onclick="pushResultsToDevice()" title="إرسال التحاليل المحددة إلى الجهاز">📤 إرسال للجهاز</button>
+                <button class="btn btn-p btn-lg" data-rbk="group" onclick="openGroupingModalFromInput()">📑 تجميع</button>
+                <button class="btn btn-p btn-lg" data-rbk="device" style="background:linear-gradient(135deg,#00b4ff,#0066ff);border:none" onclick="pushResultsToDevice()" title="إرسال التحاليل المحددة إلى الجهاز">📤 إرسال للجهاز</button>
                 <button class="btn btn-lg" id="res-tg-send-btn" style="display:none;white-space:nowrap;font-weight:800;background:linear-gradient(135deg,#0088cc,#005f8f);border:none;color:#fff" onclick="tgSendCurrentResult()" title="إرسال هذا المريض ونتائجه إلى الحاسبة الأخرى">📤 إرسال للبوت</button>
                 <button class="btn btn-lg" id="res-mlc-send-btn" style="display:none;white-space:nowrap;font-weight:800;background:linear-gradient(135deg,#00d4ff,#7b2cff);border:none;color:#fff" onclick="mlcOpenSendPicker()" title="إرسال نتيجة هذا المريض بصيغة PDF عبر MedLabChat">💬 إرسال عبر MedLabChat</button>
                 <button class="btn btn-lg" id="res-mls-send-btn" style="display:none;white-space:nowrap;font-weight:800;background:linear-gradient(135deg,#7c3aed,#5b21b6);border:none;color:#fff" onclick="_mlsResSend(this)" title="إرسال النتيجة لتطبيق المراجع (خليك) — نفس إرسالها من طلبات المتجر">🛵 إرسال عبر خليك</button>
@@ -4055,15 +4078,21 @@ body.light-mode .att-cam-ph .btn,body.light-mode .att-cam-ph .btn *{color:#fffff
                 <button class="btn btn-p btn-lg rb-stripe" style="--rb-s:#000" onclick="printLabelFromResults()" title="طباعة ملصق الباركود">🏷️ طباعة ملصق</button>
                 <button class="btn btn-p btn-lg rb-stripe" style="--rb-s:#e0001b" onclick="printWorksheetFromResults()" title="طباعة ورقة العمل A5">📋 طباعة ورقة العمل</button>
                 <button class="btn btn-p btn-lg rb-stripe" style="--rb-s:#00b050" onclick="printReceiptFromResults()" title="طباعة وصل الحساب 58 ملم">🧾 طباعة وصل الحساب</button>
-                <button class="btn btn-p btn-lg rb-stripe" style="--rb-s:#7c3aed" onclick="printKhalikQR()" title="باركود يمسحه المراجع مرة واحدة فيُربط حسابه في تطبيق خليك بملفه — يُطبع على ورقة العمل إن كانت طباعتها التلقائية مفعّلة، وإلا على A4">🔳 طباعة باركود خليك</button>
-                <button class="btn btn-ok btn-lg" onclick="openResultsFolder()">📁 النتائج</button>
-                <button class="btn btn-ok btn-lg" onclick="downloadPDF()">📄 تحميل PDF</button>
+                <button class="btn btn-p btn-lg rb-stripe" data-rbk="khalik" style="--rb-s:#7c3aed" onclick="printKhalikQR()" title="باركود يمسحه المراجع مرة واحدة فيُربط حسابه في تطبيق خليك بملفه — يُطبع على ورقة العمل إن كانت طباعتها التلقائية مفعّلة، وإلا على A4">🔳 طباعة باركود خليك</button>
+                <button class="btn btn-ok btn-lg" data-rbk="folder" onclick="openResultsFolder()">📁 النتائج</button>
+                <button class="btn btn-ok btn-lg" data-rbk="pdf" onclick="downloadPDF()">📄 تحميل PDF</button>
                 <button class="btn btn-w btn-lg" onclick="shareWhatsApp()">📱 مشاركة PDF واتساب</button>
               </div>
             </div>
             <style>
               #sec-results #res-actbar{display:flex;flex-direction:column;gap:9px;padding-top:12px;border-top:1px dashed var(--border)}
               #sec-results #res-actbar .res-act-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:stretch}
+              /* 🎛️ أزرار واجهة إدخال النتائج — الإخفاء من الإعدادات */
+              #res-actbar.rbo-group  [data-rbk="group"],
+              #res-actbar.rbo-device [data-rbk="device"],
+              #res-actbar.rbo-folder [data-rbk="folder"],
+              #res-actbar.rbo-pdf    [data-rbk="pdf"],
+              #res-actbar.rbo-khalik [data-rbk="khalik"]{display:none!important}
               #sec-results #res-actbar .btn{flex:1 1 auto;height:44px;min-height:44px;padding:0 18px!important;border-radius:10px!important;font-size:13px!important;font-weight:800!important;letter-spacing:.2px;justify-content:center;white-space:nowrap;line-height:1}
               #sec-results #res-actbar .rb-edit{background:rgba(255,255,255,0.05);border:1px solid var(--border)}
               #sec-results #res-actbar .rb-file{background:rgba(0,200,180,0.13);border:1px solid rgba(0,200,180,0.5);color:#19d3bf}
@@ -6606,6 +6635,48 @@ body.light-mode .att-cam-ph .btn,body.light-mode .att-cam-ph .btn *{color:#fffff
           </div>
           <div class="st-card-body" id="body-stc-groups" style="display:none">
             <button onclick="openManageGroupsModal()" class="btn btn-p btn-lg" style="width:100%">📋 إدارة مجموعات التحاليل</button>
+          </div>
+        </div>
+
+        <!-- 🎛️ أزرار واجهة إدخال النتائج -->
+        <div class="st-card" id="stc-resbtns">
+          <div class="st-card-hdr" onclick="toggleStCard('stc-resbtns');_rbSyncUI()">
+            <div style="display:flex;align-items:center;gap:12px">
+              <span style="font-size:22px">🎛️</span>
+              <div><div class="st-card-title">أزرار واجهة إدخال النتائج</div><div class="st-card-sub">إظهار أو إخفاء أزرار شاشة إدخال النتائج</div></div>
+            </div>
+            <span class="st-card-arrow" id="arr-stc-resbtns">▼</span>
+          </div>
+          <div class="st-card-body" id="body-stc-resbtns" style="display:none">
+            <div class="rbs-list">
+              <div class="rbs-row">
+                <div><div class="rbs-t">📑 تجميع</div><div class="rbs-d">توزيع التحاليل على صفحات التقرير</div></div>
+                <div class="tog on" id="tog-rb-group" style="flex-shrink:0" onclick="this.classList.toggle('on');_rbSet('group',this.classList.contains('on'))"><div class="tog-t"></div></div>
+              </div>
+              <div class="rbs-row">
+                <div><div class="rbs-t">📤 إرسال للجهاز</div><div class="rbs-d">إرسال التحاليل المحددة إلى الجهاز</div></div>
+                <div class="tog on" id="tog-rb-device" style="flex-shrink:0" onclick="this.classList.toggle('on');_rbSet('device',this.classList.contains('on'))"><div class="tog-t"></div></div>
+              </div>
+              <div class="rbs-row">
+                <div><div class="rbs-t">📁 النتائج</div><div class="rbs-d">فتح مجلد ملفات PDF للمريض</div></div>
+                <div class="tog on" id="tog-rb-folder" style="flex-shrink:0" onclick="this.classList.toggle('on');_rbSet('folder',this.classList.contains('on'))"><div class="tog-t"></div></div>
+              </div>
+              <div class="rbs-row">
+                <div><div class="rbs-t">📄 تحميل PDF</div><div class="rbs-d">حفظ تقرير المريض بصيغة PDF</div></div>
+                <div class="tog on" id="tog-rb-pdf" style="flex-shrink:0" onclick="this.classList.toggle('on');_rbSet('pdf',this.classList.contains('on'))"><div class="tog-t"></div></div>
+              </div>
+              <div class="rbs-row">
+                <div><div class="rbs-t">🔳 طباعة باركود خليك</div><div class="rbs-d">باركود ربط المراجع بتطبيق خليك</div></div>
+                <div class="tog on" id="tog-rb-khalik" style="flex-shrink:0" onclick="this.classList.toggle('on');_rbSet('khalik',this.classList.contains('on'))"><div class="tog-t"></div></div>
+              </div>
+            </div>
+            <div style="margin-top:10px;font-size:11px;color:var(--text2);line-height:1.9">• الزر المطفأ لا يظهر في واجهة إدخال النتائج فقط — وظيفته وبقية الشاشات كما هي.</div>
+            <style>
+              #stc-resbtns .rbs-list{display:flex;flex-direction:column;gap:8px}
+              #stc-resbtns .rbs-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-glass)}
+              #stc-resbtns .rbs-t{font-size:13px;font-weight:800}
+              #stc-resbtns .rbs-d{font-size:10.5px;color:var(--text2);margin-top:2px}
+            </style>
           </div>
         </div>
 
@@ -9366,6 +9437,7 @@ Menopause — 25–135 IU/L" style="font-size:12px;resize:vertical;line-height:1
 <div class="chat-toggle-btn" id="chat-toggle-btn" onclick="toggleChatPanel()" title="محادثات المختبرات">
   💬
   <div class="chat-unread-dot" id="chat-unread-dot"></div>
+  <div class="chat-new-hint" aria-hidden="true">رسالة جديدة<span class="chi">👈</span></div>
 </div>
 
 <div class="chat-panel" id="chat-panel">
@@ -14186,6 +14258,7 @@ function nav(p){
     _loadReportTemplateSel();
   }
   if(p==='results'){
+    try{ if(window._rbApply) window._rbApply(); }catch(e){}
     // ⚡ هل وصلنا عبر «حفظ وإنشاء الطلب» (wizFinish) لطلب محدد؟
     const _fromWizard = !!window._goToResultCalled;
     if(!_fromWizard) currentReqId=null;
@@ -46443,21 +46516,29 @@ function _saveWpPhoneCc(val){
 
 function _formatPhoneForWhatsApp(rawPhone, countryCode){
   if(!rawPhone) return '';
+  // ① أرقام عربية/فارسية (٠٧٧٠…) ⇒ إنجليزية. سابقاً كانت تُحذف كلها فيفشل الرقم
+  rawPhone=String(rawPhone).replace(/[٠-٩]/g,function(d){return '٠١٢٣٤٥٦٧٨٩'.indexOf(d);})
+                           .replace(/[۰-۹]/g,function(d){return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d);});
+  // ② رقمان في نفس الحقل (0770… / 0780… أو بفاصلة) ⇒ نأخذ الأول فقط بدل دمجهما
+  var _parts=rawPhone.split(/[\/,،;|\n]| {2,}|\s+(?:او|أو|or)\s+/i).filter(function(x){return x.replace(/\D/g,'').length>=7;});
+  if(_parts.length) rawPhone=_parts[0];
   const digits=rawPhone.replace(/\D/g,'');
   if(!digits) return '';
-  // إذا بدأ بـ + → رقم دولي كامل
-  if(rawPhone.trim().startsWith('+')) return digits;
-  // إذا بدأ بـ 00 → احذف الأصفار
-  if(digits.startsWith('00')) return digits.slice(2);
   // حدد رمز الدولة: من المعامل أو من المريض أو الاختيار الأخير أو المنطقة الزمنية
   const cc=String(countryCode||localStorage.getItem('medlab_default_phone_cc')||_getCountryDialCode()||'964');
+  // ③ صفر زائد بعد رمز الدولة (+964 0770… / 9640770…) ⇒ يُحذف الصفر
+  function _fix0(d){ return (d.indexOf(cc+'0')===0 && d.length>cc.length+9) ? cc+d.slice(cc.length+1) : d; }
+  // إذا بدأ بـ + → رقم دولي كامل
+  if(rawPhone.trim().startsWith('+')) return _fix0(digits);
+  // إذا بدأ بـ 00 → احذف الأصفار
+  if(digits.startsWith('00')) return _fix0(digits.slice(2));
   // إذا بدأ الرقم بصفر → احذفه وأضف رمز الدولة
   if(digits.startsWith('0')){
     return cc+digits.slice(1);
   }
   // إذا كان الرقم يبدأ برمز الدولة مسبقاً
   if(digits.startsWith(cc)){
-    return digits;
+    return _fix0(digits);
   }
   // رقم بدون صفر ومختصر → أضف رمز الدولة
   return cc+digits;
@@ -51955,6 +52036,26 @@ function lisInit(){
   if(!_lisInited){
     _lisInited=true;
     lisLoadState();
+    /* مطابقة مع قاعدة البيانات أولاً (قبل ملء الروابط الافتراضية) ثم إكمال التهيئة */
+    var _done=false;
+    var _finish=function(restored){
+      if(_done) return; _done=true;
+      try{ _lisInitRest(); }catch(e){ console.warn('[LIS] init',e); }
+      if(restored){
+        try{ lisAddLog('ok','💾 استُعيدت إعدادات الأجهزة من قاعدة البيانات ('+lisDevices.length+' جهاز)'); }catch(e){}
+        try{ showNotif('ربط الأجهزة','💾 استُعيدت إعدادات الأجهزة من قاعدة البيانات ('+lisDevices.length+' جهاز)','success'); }catch(e){}
+      }
+      lisRenderAll(); lisUpdateStats(); lisUpdateNbBadge();
+    };
+    setTimeout(function(){ if(!_done){ _lisDb.ok=false; _lisDb.cancel=true; console.warn('[LIS-DB] reconcile timeout'); _finish(false); } }, 20000);
+    _lisDbReconcile().then(_finish, function(e){ console.warn('[LIS-DB] reconcile',e); _lisDb.ok=false; _finish(false); });
+  }
+  lisRenderAll();
+  lisUpdateStats();
+  lisUpdateNbBadge();
+}
+function _lisInitRest(){
+  {
     if(!lisMappings.length){
     lisMappings=LIS_DEFAULT_MAPPINGS.map((m,i)=>({...m,id:'lm'+i}));
   } else {
@@ -52005,7 +52106,116 @@ function lisSaveState(){
   try{ localStorage.setItem('lis_v3_results',  JSON.stringify(lisResults)); }catch(e){}
   try{ localStorage.setItem('lis_v3_mappings', JSON.stringify(lisMappings)); }catch(e){}
   try{ localStorage.setItem('lis_v3_settings', JSON.stringify(_lisSettings)); }catch(e){}
+  try{ _lisDbSchedule(); }catch(e){}
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   💾 قسم ربط الأجهزة داخل قاعدة البيانات الرئيسية (نفس مخزن المرضى والطلبات)
+   • الأصل: مفتاحان في القاعدة لكل حساب:  <pfx>lisCfg  (الأجهزة + الروابط +
+     الإعدادات) و <pfx>lisResults (نتائج الأجهزة) ⇒ تدخل في النسخ الاحتياطية
+     ونسخ Google Drive مثل بقية بيانات الحساب، ولا تدخل في المزامنة بين الحاسبات
+     (لكل حاسبة أجهزتها ومنافذها).
+   • مفاتيح lis_v3_* تبقى نسخة سريعة للقراءة الفورية عند الفتح.
+   • ختم وقت (at) في القاعدة و lis_v3_stamp محلياً ⇒ الأحدث يفوز دائماً:
+       - أول تشغيل بعد التحديث: لا نسخة في القاعدة ⇒ تُنقل الإعدادات الحالية كما هي.
+       - الإعدادات المحلية ضاعت والقاعدة فيها نسخة أحدث ⇒ تُستعاد تلقائياً.
+   • فشل قراءة القاعدة ⇒ لا كتابة فوقها في هذه الجلسة (حماية من المحو).
+   ═══════════════════════════════════════════════════════════════════════ */
+var _LIS_DB_VER=1;
+var _lisDb={ready:false, ok:true, t:null, busy:null, pend:false};
+function _lisDbKeys(){ var p='mlab2_'; try{ p=DB._pfx(); }catch(e){} return {cfg:p+'lisCfg', res:p+'lisResults'}; }
+function _lisPlain(v){ try{ return JSON.parse(JSON.stringify(v)); }catch(e){ return null; } }
+function _lisCfgSnapshot(at){
+  var devs=_lisPlain(lisDevices)||[];
+  devs.forEach(function(d){ if(d && typeof d==='object'){ d.connected=false; d._reconnecting=false; } });
+  return {v:_LIS_DB_VER, at:at, devices:devs, mappings:_lisPlain(lisMappings)||[],
+          settings:_lisPlain(_lisSettings)||{}, dynmap:_lisDynMap?1:0};
+}
+function _lisDbSchedule(ms){
+  if(!_lisDb.ready || !_lisDb.ok || typeof IDB==='undefined') return;
+  _lisDb.pend=true;
+  if(!_lisDb.t) _lisDb.t=setTimeout(_lisDbWrite, ms==null?400:ms);
+}
+async function _lisDbWrite(){
+  if(_lisDb.t){ clearTimeout(_lisDb.t); _lisDb.t=null; }
+  if(_lisDb.busy){ try{ await _lisDb.busy; }catch(e){} }
+  if(!_lisDb.pend || !_lisDb.ready || !_lisDb.ok) return true;
+  _lisDb.pend=false;
+  var at=Date.now(), k=_lisDbKeys();
+  var cfg=_lisCfgSnapshot(at), res=_lisPlain(lisResults)||[];
+  _lisDb.busy=(async function(){
+    var ok1=false, ok2=false;
+    try{ ok1=await IDB.set(k.cfg, cfg); }catch(e){ ok1=false; }
+    try{ ok2=await IDB.set(k.res, res); }catch(e){ ok2=false; }
+    if(ok1!==false && ok2!==false){
+      try{ localStorage.setItem('lis_v3_stamp', String(at)); }catch(e){}
+      return true;
+    }
+    console.warn('[LIS-DB] write failed — retrying');
+    _lisDb.pend=true;
+    if(!_lisDb.t) _lisDb.t=setTimeout(_lisDbWrite, 3000);
+    return false;
+  })();
+  var r=await _lisDb.busy; _lisDb.busy=null; return r;
+}
+/* حفظ فوري مضمون (تستدعيه أماكن مثل تعيين جهاز الإرسال) */
+function lisFlushNow(){ if(!_lisDb.ready || !_lisDb.ok) return Promise.resolve(true); _lisDb.pend=true; return _lisDbWrite(); }
+/* قراءة نسخة القاعدة ومطابقتها مع النسخة المحلية — مرة واحدة عند تهيئة القسم */
+async function _lisDbReconcile(){
+  if(typeof IDB==='undefined'){ _lisDb.ok=false; return false; }
+  var k=_lisDbKeys(), db=null, bad=false;
+  try{ db=await IDB.get(k.cfg); }catch(e){ bad=true; }
+  try{ if(String(IDB.lastError(k.cfg)||'').indexOf('get:')===0) bad=true; }catch(e){}
+  if(_lisDb.cancel) return false;                                // انتهت مهلة التهيئة ⇒ لا تغيير متأخر
+  if(bad){
+    _lisDb.ok=false;
+    try{ lisAddLog('warn','⚠️ تعذّرت قراءة إعدادات الأجهزة من قاعدة البيانات — لن يُكتب فوقها في هذه الجلسة'); }catch(e){}
+    return false;
+  }
+  var lsAt=+(localStorage.getItem('lis_v3_stamp')||0)||0;
+  var valid=!!(db && typeof db==='object' && Array.isArray(db.devices));
+  var dbAt=valid ? (+db.at||0) : 0;
+  var restored=false;
+  if(valid && dbAt>lsAt){
+    /* نسخة القاعدة أحدث (أو الإعدادات المحلية ضاعت) ⇒ هي الأصل */
+    var res=null;
+    try{ res=await IDB.get(k.res); }catch(e){ res=null; }
+    if(_lisDb.cancel) return false;
+    lisDevices=db.devices;
+    lisMappings=Array.isArray(db.mappings)?db.mappings:[];
+    _lisSettings=Object.assign({autoTransfer:true,sound:true,delay:2,linkMode:'localstorage',
+      strictSidMatch:true,c111NoChange:[],c111TruncOnly:[]},
+      (db.settings && typeof db.settings==='object')?db.settings:{});
+    if(!Array.isArray(_lisSettings.c111NoChange))   _lisSettings.c111NoChange=[];
+    if(!Array.isArray(_lisSettings.c111TruncOnly))  _lisSettings.c111TruncOnly=[];
+    if(!Array.isArray(_lisSettings.bs230NoChange))  _lisSettings.bs230NoChange=[];
+    if(!Array.isArray(_lisSettings.bs230TruncOnly)) _lisSettings.bs230TruncOnly=[];
+    if(Array.isArray(res)) lisResults=res;
+    if(db.dynmap===0 || db.dynmap===1){ _lisDynMap=(db.dynmap===1); try{ localStorage.setItem('lis_v3_dynmap', _lisDynMap?'1':'0'); }catch(e){} }
+    lisDevices.forEach(function(d){ if(d){ d.connected=false; d._reconnecting=false; } });
+    lisSaveState();                                              // النسخة السريعة المحلية (القاعدة لم تُفعَّل بعد ⇒ لا كتابة عليها)
+    try{ localStorage.setItem('lis_v3_stamp', String(dbAt)); }catch(e){}
+    restored=true;
+  }
+  _lisDb.ready=true;
+  var hasLocal=(lisDevices.length || lisMappings.length || lisResults.length);
+  if(!restored && (lsAt>dbAt || (!valid && hasLocal))){
+    /* أول تشغيل بعد التحديث (نقل) أو القاعدة أقدم ⇒ اكتب النسخة الحالية فيها */
+    _lisDb.pend=true;
+    await _lisDbWrite();
+  }
+  return restored;
+}
+/* لا يضيع آخر تعديل عند إغلاق البرنامج */
+(function(){
+  var _orig=window.__mlStoreFlush;
+  window.__mlStoreFlush=async function(){
+    try{ if(_lisDb.pend || _lisDb.t) await _lisDbWrite(); }catch(e){}
+    return _orig ? _orig.apply(this, arguments) : true;
+  };
+  window.addEventListener('beforeunload', function(){ try{ if(_lisDb.pend || _lisDb.t) _lisDbWrite(); }catch(e){} });
+})();
+
 function lisLoadState(){
   // ── تحديد وضع الرمز الديناميكي (المتطلب ٤) ──────────────────
   // إذا لم يسبق حفظ الروابط إطلاقاً → حساب جديد → رمز MedLab يتبع كود التحليل.
@@ -80058,6 +80268,7 @@ function _caption(name){
 var _ERR = {
   attach:'تعذّر إرفاق الملف', confirm:'لم يُؤكَّد الإرسال', timeout:'لم تُفتح المحادثة',
   file:'ملف PDF غير موجود', phone:'رقم غير صالح', error:'خطأ غير متوقع',
+  nodoc:'وصلت الكليشة لكن لم يُرفق ملف PDF', preview_stuck:'واتساب لم يُجهّز الملف للإرسال (لم يظهر زر الإرسال) — لم يُرسَل شيء', send_err:'رفض واتساب إرسال الملف — تحقق من الاتصال بالإنترنت',
   wrong_chat:'فتح واتساب محادثة غير محادثة هذا المريض — أُلغي الإرسال حمايةً من وصول النتيجة لشخص آخر'
 };
 
@@ -80068,6 +80279,19 @@ var _ERR = {
    • «لم يُؤكَّد الإرسال» لا تُعاد تلقائياً (قد تكون أُرسلت) منعاً للتكرار — يُنبَّه المستخدم فقط.
    • لا يُرسَل لرقم خاطئ أبداً: المحرّك يتحقق من هوية المحادثة قبل الإرفاق وقبل الضغط على إرسال.
    • منع التكرار: نفس (الرقم + الملف) لا يدخل الإرسال مرتين معاً. */
+/* حالة/ربط إرسال النتائج: المحرّك المباشر أولاً، والقديم إن لم تتوفر مكتبته */
+function _rStatus(){
+  var A=window.waAPI;
+  if(A && typeof A.rStatus==='function')
+    return A.rStatus().then(function(r){ return (r && r.state==='nolib') ? A.status() : r; });
+  return A.status();
+}
+function _rLink(){
+  var A=window.waAPI;
+  if(A && typeof A.rLink==='function')
+    return A.rLink().then(function(r){ return (r && r.state==='nolib') ? A.link() : r; });
+  return A.link();
+}
 var _inflight = {};
 var _waPending = [];        // نتائج تنتظر ربط واتساب
 window._waPendingCount = function(){ return _waPending.length; };
@@ -80108,7 +80332,7 @@ window._waDirectSendPDF = async function(o){
         try{
           for(var i=0; i<3 && !st; i++){
             await _sleepMs(i===0 ? 2500 : 4000);
-            var s0 = await Promise.race([ window.waAPI.status(), new Promise(function(res){ setTimeout(function(){ res(null); }, 25000); }) ]);
+            var s0 = await Promise.race([ _rStatus(), new Promise(function(res){ setTimeout(function(){ res(null); }, 25000); }) ]);
             if(s0 && s0.ok && s0.state==='ready') st = 'ready';
             else if(s0 && s0.ok && s0.state==='qr' && i>=1) st = 'qr';
           }
@@ -80145,7 +80369,7 @@ window._waDirectSendPDF = async function(o){
 /* ⚡ تسخين واتساب ويب: يُحمَّل مخفياً بعد تشغيل البرنامج ويبقى جاهزاً
    ⇒ أول نتيجة تُفتح محادثتها فوراً بدل انتظار إقلاع واتساب ويب كاملاً */
 function _waWarm(){
-  try{ if(_directEnabled() && _directAvailable() && typeof window.waAPI.status==='function') window.waAPI.status().catch(function(){}); }catch(e){}
+  try{ if(_directEnabled() && _directAvailable() && typeof window.waAPI.status==='function') _rStatus().catch(function(){}); }catch(e){}
 }
 setTimeout(_waWarm, 20000);
 setInterval(_waWarm, 15*60000);
@@ -80187,7 +80411,7 @@ function _check(){
   // سقف زمني في الواجهة — لا تبقى «جارٍ الفحص» معلّقة أبداً
   setTimeout(function(){ fin('unknown'); }, 60000);
   try{
-    window.waAPI.status().then(function(r){
+    _rStatus().then(function(r){
       var st = r && r.ok && r.state;
       fin(st==='ready' || st==='qr' ? st : 'unknown');
     }).catch(function(){ fin('unknown'); });
@@ -80196,9 +80420,9 @@ function _check(){
 function _link(){
   if(!_directAvailable()) return;
   _paintState('loading');
-  _notif('ربط واتساب','ستفتح نافذة — امسح رمز QR من هاتفك','info');
+  _notif('ربط واتساب','ستفتح نافذة — من هاتف المختبر: واتساب ← الأجهزة المرتبطة ← ربط جهاز، ثم امسح الرمز','info');
   _chkSeq++;   // أي فحص سابق لم يعد يهم
-  window.waAPI.link().then(function(r){
+  _rLink().then(function(r){
     _paintState(r && r.ok ? 'ready' : 'unknown');
     if(r && r.ok) _notif('تم','تم ربط واتساب بنجاح ✅','success');
     if(r && r.ok){ try{ window._waFlushPending(); }catch(e){} }
@@ -95757,5 +95981,55 @@ function watchOpen(){
   document.body.appendChild(mod);
 }
 window.MLWatch={ open:watchOpen };
+})();
+</script>
+<script>
+/* ══════════════════════════════════════════════════════════════
+   🎛️ أزرار واجهة إدخال النتائج + 🔔 جرس الإشعارات + 👈 تبويب المحادثات
+   كتلة مستقلة: تضيف فقط، ولا تعدّل أي دالة قائمة.
+   • settings.resBtnOff = { group|device|folder|pdf|khalik : true } ⇒ الزر مخفي (الافتراضي: كلها ظاهرة)
+   • الجرس وتبويب المحادثات يتبعان نقطتيهما الحمراوين (notif-dot / chat-unread-dot)
+     التي تضبطها الدوال الحالية — فلا يُعدَّل منطق الإشعارات إطلاقاً.
+   ══════════════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+var RB_KEYS=['group','device','folder','pdf','khalik'];
+function S(){ return (typeof settings!=='undefined' && settings) ? settings : null; }
+function off(){ var s=S(); return (s && s.resBtnOff && typeof s.resBtnOff==='object') ? s.resBtnOff : {}; }
+
+window._rbApply=function(){
+  var bar=document.getElementById('res-actbar'); if(!bar) return;
+  var o=off();
+  RB_KEYS.forEach(function(k){ bar.classList.toggle('rbo-'+k, o[k]===true); });
+};
+window._rbSyncUI=function(){
+  var o=off();
+  RB_KEYS.forEach(function(k){ var t=document.getElementById('tog-rb-'+k); if(t) t.classList.toggle('on', o[k]!==true); });
+};
+window._rbSet=function(k,on){
+  var s=S(); if(!s || RB_KEYS.indexOf(k)<0) return;
+  var o=Object.assign({}, (s.resBtnOff && typeof s.resBtnOff==='object') ? s.resBtnOff : {});
+  if(on) delete o[k]; else o[k]=true;
+  s.resBtnOff=o;
+  try{ save('settings', s); }catch(e){}
+  window._rbApply();
+  try{ showNotif('تم', (on?'✅ يظهر':'🚫 أُخفي')+' الزر في واجهة إدخال النتائج','success'); }catch(e){}
+};
+
+/* يعكس ظهور النقطة الحمراء على صنف has-unread لعنصر آخر */
+function mirror(dotId, hostId){
+  var dot=document.getElementById(dotId), host=document.getElementById(hostId);
+  if(!dot || !host) return;
+  function upd(){ var vis = dot.style.display && dot.style.display!=='none'; host.classList.toggle('has-unread', !!vis); }
+  upd();
+  try{ new MutationObserver(upd).observe(dot,{attributes:true,attributeFilter:['style']}); }catch(e){}
+}
+function boot(){
+  try{ window._rbApply(); }catch(e){}
+  mirror('notif-dot','notif-bell-btn');
+  mirror('chat-unread-dot','chat-toggle-btn');
+}
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+setTimeout(function(){ try{ window._rbApply(); }catch(e){} }, 3000);   // بعد تحميل الإعدادات من قاعدة البيانات
 })();
 </script>
