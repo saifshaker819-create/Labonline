@@ -37226,16 +37226,36 @@ function _forceLogout(msg){
     const session = getSession();
     if(session) fbDb.ref('sessions/'+session.username+'/'+_getDeviceId()).remove();
   }
+  /* أوقف المزامنة قبل أي شيء، ولا تمسح اسم الحساب من DB: أي سجل واصل في هذه اللحظة يجب أن يُحفظ في مكانه الصحيح.
+     ثم إعادة تحميل نظيفة (مثل تسجيل الخروج) تُنهي كل ما يعمل في الخلفية، وتبقى الرسالة ظاهرة بعدها. */
+  try{ if(window.MSync) MSync.stop(); }catch(e){}
   clearSession();
   sessionStorage.removeItem('medlab_my_token');
-  DB.setUser('');
+  try{ localStorage.setItem('medlab_force_msg', msg); }catch(e){}
+  // شاشة الدخول تحت الرسالة: لو منع جهاز تحليل متصل إعادة التحميل فلا يبقى البرنامج مفتوحاً خلفها
+  try{ const ls=document.getElementById('login-screen'); if(ls) ls.classList.remove('hidden'); const pf=document.getElementById('login-pass'); if(pf) pf.value=''; }catch(e){}
+  _showForceMsg(msg);
+  setTimeout(function(){ try{ location.reload(); }catch(e){} }, 1200);
+}
+// بعد إعادة التحميل: أظهر سبب الخروج فوق شاشة الدخول
+function _showPendingForceMsg(){
+  try{
+    const m = localStorage.getItem('medlab_force_msg');
+    if(!m) return;
+    localStorage.removeItem('medlab_force_msg');
+    _showForceMsg(m);
+  }catch(e){}
+}
+function _showForceMsg(msg){
+  const old = document.getElementById('force-msg-ov'); if(old) old.remove();
   const overlay = document.createElement('div');
+  overlay.id = 'force-msg-ov';
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(4,8,15,0.97);z-index:999999;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;text-align:center;padding:30px;font-family:Cairo,sans-serif';
   overlay.innerHTML = `
     <div style="font-size:50px">🔒</div>
     <div style="font-size:17px;font-weight:800;color:#ff4d6d">انتهت الجلسة</div>
     <div style="font-size:13px;color:rgba(255,255,255,0.65);max-width:300px;line-height:1.9">${msg}</div>
-    <button onclick="location.reload()" style="margin-top:8px;padding:12px 32px;border-radius:10px;border:none;
+    <button onclick="document.getElementById('force-msg-ov').remove()" style="margin-top:8px;padding:12px 32px;border-radius:10px;border:none;
       background:linear-gradient(135deg,#00d4ff,#0099bb);color:#000;font-size:14px;font-weight:800;
       cursor:pointer;font-family:Cairo,sans-serif">🔐 تسجيل الدخول</button>
   `;
@@ -37726,6 +37746,7 @@ function _completeAuthCheck(session){
 
 function showLogin(){
   document.getElementById('login-screen').classList.remove('hidden');
+  _showPendingForceMsg();
   // استعادة اسم المستخدم المحفوظ
   const savedUser = localStorage.getItem('mlab_saved_username');
   if(savedUser){
