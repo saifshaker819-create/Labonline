@@ -15,7 +15,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
-  var A=window.electronAPI, real=null, MARKS=['medlab_ls_engine','medlab_store_engine','medlab_machine_ident'];
+  var A=window.electronAPI, real=null, MARKS=['medlab_ls_engine','medlab_store_engine','medlab_machine_ident','medlab_dev_own'];
   try{ real=window.localStorage; }catch(e){}
   function wasVirtual(){ try{ return !!real && real.getItem('medlab_ls_engine')==='sqlite'; }catch(e){ return false; } }
   window.__mlLs={virtual:false, wasVirtual:false};
@@ -93,6 +93,17 @@
   var virt=!!(window.__mlLs && window.__mlLs.virtual);
   N = virt ? (window.__mlLs.native||null) : S;
   if(!S || !N) return;
+  /* 🔒 معرّف هذه الحاسبة في «عدد الأجهزة المسموحة»: يُحفظ في مخزن الجهاز نفسه فقط.
+     سابقاً كان medlab_device_id داخل الإعدادات فينتقل مع استيراد القاعدة ⇒ عدة حاسبات بمعرّف واحد تُحسب جهازاً واحداً.
+     prev = المعرّف القديم لهذه الحاسبة (تُنقل خانته مرة واحدة: أول حاسبة تطالب به تأخذه). */
+  try{
+    var own=null; try{ own=JSON.parse(N.getItem('medlab_dev_own')||'null'); }catch(e){ own=null; }
+    if(!(own && typeof own.id==='string' && own.id)){
+      own={ id:'dev_'+Math.random().toString(36).slice(2)+Date.now().toString(36), prev:S.getItem('medlab_device_id')||'' };
+      N.setItem('medlab_dev_own', JSON.stringify(own));
+    }
+    window.__mlDevOwn=own;
+  }catch(e){}
   function newId(){ return 'dev_'+Date.now()+'_'+Math.random().toString(36).slice(2,8); }
   function snap(){ var o={}; IDK.forEach(function(k){ var v=S.getItem(k); if(v!==null) o[k]=v; }); return o; }
   function save(o){ try{ N.setItem(IDS, JSON.stringify(o)); }catch(e){} }
@@ -10892,7 +10903,7 @@ const IDB=(()=>{
   const LSV=!!(window.__mlLs && window.__mlLs.virtual);   // الإعدادات تعيش في SQLite (العملية الرئيسية تكتبها)
   /* بعد استيراد نسخة: الإعدادات تعود من SQLite إلى localStorage ثم يُعاد فتح البرنامج مرة واحدة */
   const _KEEP_LS=['medlab_session_bk','medlab_admin_users','medlab_device_id','medlab_session',
-    /* 🔐 هوية هذه الحاسبة */ 'lis_lan_devid','lis_device_no','lis_device_no_manual','dpl_dev','medlab_machine_ident'];
+    /* 🔐 هوية هذه الحاسبة */ 'lis_lan_devid','lis_device_no','lis_device_no_manual','dpl_dev','medlab_machine_ident','medlab_dev_own'];
   async function _hydrate(h){
     const all=(await call('lsAll')).v||{};
     const pfx=String(h.restorePrefix||'');
@@ -37095,91 +37106,86 @@ function generateToken(){
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-// تسجيل جهاز جديد في Firebase
-// ⭐ يقرأ الحد لكل مستخدم من admin/users/{username}/maxDevices (افتراضي: 1)
-// يرجع {ok:true} إذا نجح، {ok:false, reason} إذا وصل الحد الأقصى
+// تسجيل هذا الجهاز في sessions/{username} ضمن الحد admin/users/{username}/maxDevices (افتراضي: 1)
+// يرجع:
+//   {ok:true}                                    الجهاز مسجّل فعلاً على الخادم
+//   {ok:false, reason:'max_devices', max}        الحد مستنفد (جواب مؤكد من الخادم)
+//   {ok:false, reason:'denied'}                  قواعد Firebase ترفض قراءة/كتابة sessions
+//   {ok:false, reason:'net'}                     لا جواب من الخادم (لا يُعتبر نجاحاً — تُعاد المحاولة)
 function assignDeviceToken(username){
-  return new Promise(resolve => {
-    const myToken    = generateToken();
-    const myDeviceId = _getDeviceId();
-    sessionStorage.setItem('medlab_my_token', myToken);
+  const myToken    = generateToken();
+  const myDeviceId = _getDeviceId();
+  const prevId     = (window.__mlDevOwn && window.__mlDevOwn.prev) || '';
+  sessionStorage.setItem('medlab_my_token', myToken);
+  if(!navigator.onLine || !fbReady || !fbDb) return Promise.resolve({ok:false, reason:'net'});
 
-    // بدون إنترنت أو Firebase — اسمح بالدخول إذا الجهاز مسجّل محلياً سابقاً
-    // هذا يضمن: أول دخول يحتاج نت، لكن بعدها يعمل offline
-    if(!navigator.onLine || !fbReady || !fbDb){
-      // تحقق: هل سبق هذا الجهاز أن سُجّل لهذا المستخدم؟
-      const localKey = 'medlab_device_registered_' + username;
-      if(localStorage.getItem(localKey) === '1'){
-        resolve({ok:true, offline:true});
-      } else {
-        resolve({ok:false, reason:'first_login_needs_internet'});
-      }
-      return;
+  const work = (async () => {
+    if(fbAuth && !fbAuth.currentUser) await fbAuth.signInAnonymously();
+    const snap = await fbDb.ref('admin/users/' + username + '/maxDevices').once('value');
+    let userMax = snap.val();
+    if(typeof userMax !== 'number' || userMax < 1) userMax = 1; // افتراضي: جهاز واحد فقط
+    const result = await fbDb.ref('sessions/' + username).transaction(current => {
+      const devices = current || {};
+      const rec = { token:myToken, ts:Date.now() };
+      // الجهاز مسجّل سابقاً → جدّد الـ token
+      if(devices[myDeviceId]){ devices[myDeviceId] = rec; return devices; }
+      // خانة هذه الحاسبة بمعرّفها القديم → انقلها إلى المعرّف الجديد (لا تُستهلك خانة إضافية)
+      if(prevId && devices[prevId]){ delete devices[prevId]; devices[myDeviceId] = rec; return devices; }
+      // جهاز جديد، الحد لم يُستنفد بعد → سجّل
+      if(Object.keys(devices).length < userMax){ devices[myDeviceId] = rec; return devices; }
+      return; // abort — وصل الحد الأقصى
+    }, undefined, false);
+    if(!result.committed){
+      try{ localStorage.removeItem('medlab_device_registered_' + username); }catch(e){}
+      return {ok:false, reason:'max_devices', max:userMax};
     }
-
-    // ⭐ اقرأ الحد المسموح لهذا المستخدم
-    fbDb.ref('admin/users/' + username + '/maxDevices').once('value').then(snap => {
-      let userMax = snap.val();
-      if(typeof userMax !== 'number' || userMax < 1) userMax = 1; // افتراضي: جهاز واحد فقط
-
-      const ref = fbDb.ref('sessions/' + username);
-      const t = setTimeout(()=>resolve({ok:true, timeout:true}), 4000);
-
-      ref.transaction(current => {
-        const devices = current || {};
-        const ids = Object.keys(devices);
-        // الجهاز مسجّل سابقاً → جدّد الـ token
-        if(devices[myDeviceId]){
-          devices[myDeviceId] = { token:myToken, ts:Date.now() };
-          return devices;
-        }
-        // جهاز جديد، الحد لم يُستنفد بعد → سجّل
-        if(ids.length < userMax){
-          devices[myDeviceId] = { token:myToken, ts:Date.now() };
-          return devices;
-        }
-        return; // abort — وصل الحد الأقصى
-      }).then(result => {
-        clearTimeout(t);
-        if(result.committed){
-          // علِّم محلياً أن هذا الجهاز مُسجَّل (لأجل الـ offline check)
-          try{ localStorage.setItem('medlab_device_registered_' + username, '1'); }catch(e){}
-          resolve({ok:true});
-        } else {
-          resolve({ok:false, reason:'max_devices', max:userMax});
-        }
-      }).catch(()=>{
-        clearTimeout(t);
-        resolve({ok:true, error:true}); // عند خطأ في القراءة، اسمح بالدخول
-      });
-    }).catch(()=>{
-      // فشل قراءة الحد — fallback إلى السلوك القديم (افتراضي 1)
-      const ref = fbDb.ref('sessions/' + username);
-      ref.transaction(current => {
-        const devices = current || {};
-        if(devices[myDeviceId]){
-          devices[myDeviceId] = { token:myToken, ts:Date.now() };
-          return devices;
-        }
-        if(Object.keys(devices).length < 1){
-          devices[myDeviceId] = { token:myToken, ts:Date.now() };
-          return devices;
-        }
-        return;
-      }).then(result => {
-        if(result.committed){
-          try{ localStorage.setItem('medlab_device_registered_' + username, '1'); }catch(e){}
-          resolve({ok:true});
-        } else {
-          resolve({ok:false, reason:'max_devices', max:1});
-        }
-      }).catch(()=>resolve({ok:true, error:true}));
-    });
+    // علِّم محلياً أن هذا الجهاز مُسجَّل (لأجل الدخول بدون إنترنت)
+    try{ localStorage.setItem('medlab_device_registered_' + username, '1'); }catch(e){}
+    return {ok:true};
+  })().catch(e => {
+    console.warn('[devices]', e);
+    return {ok:false, reason: /permission/i.test(String((e && e.code) || '') + ' ' + String((e && e.message) || '')) ? 'denied' : 'net'};
   });
+  return Promise.race([work, new Promise(r => setTimeout(() => r({ok:false, reason:'net'}), 15000))]);
 }
 
-// معرّف فريد للجهاز (ثابت بين الجلسات)
+// ⭐ تطبيق حد الأجهزة — عند تسجيل الدخول وعند كل فتح للبرنامج بجلسة محفوظة
+//   • الحد مستنفد ⇒ إخراج دائماً.
+//   • لا إنترنت أو الخادم لا يجيب: الجهاز المسجّل سابقاً يكمل عمله ونعيد الفحص عند توفر الاتصال،
+//     والجهاز غير المسجّل يُخرج بعد 3 محاولات (لا دخول دائم بلا تسجيل).
+let _devGuardT = null;
+function enforceDeviceLimit(username, isReopen){
+  if(_devGuardT){ clearTimeout(_devGuardT); _devGuardT = null; }
+  let tries = 0;
+  const known = () => { try{ return localStorage.getItem('medlab_device_registered_' + username) === '1'; }catch(e){ return false; } };
+  const active = () => { const s = getSession(); return !!(s && s.username === username); };
+  const again = ms => { _devGuardT = setTimeout(run, ms); };
+  function run(){
+    _devGuardT = null;
+    if(!active()) return;
+    loadFirebase().catch(() => false).then(() => assignDeviceToken(username)).then(r => {
+      if(!active()) return;
+      if(r.ok){ startDeviceCheckLoop(username); return; }
+      if(r.reason === 'max_devices'){
+        const n = r.max || 1;
+        _forceLogout('🔒 هذا الحساب مفتوح بالفعل على ' + n + ' ' + (n===1?'جهاز':'أجهزة') + '.<br>لفتحه على هذا الجهاز، يرجى التواصل مع الدعم.');
+        return;
+      }
+      if(known() || isReopen){ again(3*60*1000); return; }   // جهاز يعمل سابقاً — لا نوقف المختبر بسبب الشبكة
+      if(r.reason === 'denied'){ _forceLogout('🔒 تعذّر تسجيل هذا الجهاز على الخادم (الصلاحية مرفوضة).<br>يرجى التواصل مع الدعم.'); return; }
+      if(!navigator.onLine || ++tries >= 3){
+        _forceLogout('🌐 أول تسجيل دخول على هذا الجهاز يتطلب اتصالاً بالإنترنت.<br>يرجى التحقق من الاتصال ثم المحاولة مرة أخرى.');
+        return;
+      }
+      again(5000);
+    });
+  }
+  run();
+}
+
+// معرّف هذا الجهاز (ثابت، محفوظ في مخزن الجهاز ولا ينتقل مع القاعدة أو النسخ الاحتياطية)
 function _getDeviceId(){
+  if(window.__mlDevOwn && window.__mlDevOwn.id) return window.__mlDevOwn.id;
   let id = localStorage.getItem('medlab_device_id');
   if(!id){
     id = 'dev_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -37199,6 +37205,7 @@ function startDeviceCheckLoop(username){
   const myDeviceId = _getDeviceId();
   if(!myToken || !fbReady || !fbDb) return;
 
+  fbDb.ref('sessions/' + username + '/' + myDeviceId).off(); // لا تتكرر المراقبة
   let wasRegistered = false; // نتأكد إن السجل كان موجوداً قبل ما نراقب الحذف
 
   fbDb.ref('sessions/' + username + '/' + myDeviceId).on('value', snap => {
@@ -37207,6 +37214,7 @@ function startDeviceCheckLoop(username){
       wasRegistered = true; // السجل موجود — سجّل ذلك
     } else if(wasRegistered){
       // كان موجوداً ثم انحذف — تم الإنهاء من الأدمن
+      wasRegistered = false; // مرة واحدة فقط
       _forceLogout('تم إنهاء هذه الجلسة من قِبل المدير.');
     }
     // إذا لم يكن موجوداً أصلاً (permission denied أو غير مسجّل) — لا تفعل شيئاً
@@ -37653,6 +37661,7 @@ function checkAuth(){
           if(ok){ listenUsersChanges(); loadUsersFromFirebase(); }
         });
       }
+      try{ enforceDeviceLimit(session.username, true); }catch(e){}
     }, 1500);
     return;
   }
@@ -37711,7 +37720,7 @@ function _completeAuthCheck(session){
   // Firebase في الخلفية
   setTimeout(()=>{
     try{ updateLabDirectoryOnLogin(session.username); }catch(e){}
-    try{ startDeviceCheckLoop(session.username); }catch(e){}
+    try{ enforceDeviceLimit(session.username, true); }catch(e){}
   }, 1500);
 }
 
@@ -37983,40 +37992,8 @@ function _finalizeLogin(uname, user){
     }, 500);
     setTimeout(()=>{
       try{ updateLabDirectoryOnLogin(uname); }catch(e){}
-      // ⭐ تحقق من حد الأجهزة — إذا فشل، اطرد المستخدم برسالة مناسبة
-      try{
-        assignDeviceToken(uname).then(result => {
-          if(result && result.ok === false){
-            // فشل — اعرض رسالة وامنع الدخول
-            let msg = '';
-            if(result.reason === 'first_login_needs_internet'){
-              msg = '🌐 أول تسجيل دخول لهذا الحساب يتطلب اتصالاً بالإنترنت.\nيرجى الاتصال بالإنترنت ثم المحاولة مرة أخرى.';
-            } else if(result.reason === 'max_devices'){
-              const maxN = result.max || 1;
-              msg = '🔒 هذا الحساب مفتوح بالفعل على ' + maxN + ' ' + (maxN===1?'جهاز':'أجهزة') + '.\nلفتحه على هذا الجهاز، يرجى التواصل مع الدعم.';
-            } else {
-              msg = '🔒 تعذّر تسجيل الجهاز. يرجى التواصل مع الدعم.';
-            }
-            // نفّذ الإخراج بعد عرض الرسالة
-            setTimeout(()=>{
-              try{ _forceLogout(msg); }catch(e){
-                alert(msg);
-                try{ clearSession(); }catch(_){}
-                try{ sessionStorage.removeItem('medlab_my_token'); }catch(_){}
-                location.reload();
-              }
-            }, 100);
-          } else {
-            // نجح — ابدأ مراقبة الجلسة
-            startDeviceCheckLoop(uname);
-          }
-        }).catch(()=>{
-          // عند خطأ غير متوقع، السلوك الآمن: ابدأ المراقبة (لا نمنع المستخدم)
-          try{ startDeviceCheckLoop(uname); }catch(e){}
-        });
-      }catch(e){
-        try{ startDeviceCheckLoop(uname); }catch(_){}
-      }
+      // ⭐ حد الأجهزة — يُطبَّق هنا وعند كل فتح للبرنامج
+      try{ enforceDeviceLimit(uname, false); }catch(e){ console.warn('[devices]', e); }
     }, 1000);
   }
   loadFirebase().then(ok=>{
@@ -61487,7 +61464,7 @@ async function confirmImport(){
     // ── 1. امسح localStorage القديم للمستخدم الحالي ──────
     var _KEEP = new Set(['medlab_session_bk','medlab_admin_users','medlab_device_id',SESSION_KEY,ADMIN_KEY,
       /* 🔐 هوية هذه الحاسبة لا تأتي من نسخة حاسبة أخرى */
-      'lis_lan_devid','lis_device_no','lis_device_no_manual','dpl_dev','medlab_machine_ident']);
+      'lis_lan_devid','lis_device_no','lis_device_no_manual','dpl_dev','medlab_machine_ident','medlab_dev_own']);
     var _lsDel = [];
     for(var _i=0; _i<localStorage.length; _i++){
       var _k = localStorage.key(_i);
